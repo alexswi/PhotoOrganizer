@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using PhotoOrganizer.Core.Cr3;
+using PhotoOrganizer.Core.Developed;
 using PhotoOrganizer.Core.Review;
 using PhotoOrganizer.Core.Scanning;
 using PhotoOrganizer.Core.Sessions;
@@ -45,12 +46,14 @@ public sealed class PhotoLibrary : IDisposable
     public const string DatabaseFileName = "library.db";
 
     readonly SqliteConnection db;
+    readonly DevelopedFolders developed;
 
     PhotoLibrary(string dataDirectory, SqliteConnection db, IDrives drives)
     {
         DataDirectory = dataDirectory;
         this.db = db;
         Drives = drives;
+        developed = new DevelopedFolders(db);
     }
 
     /// <summary>The folder holding the database. Created if missing.</summary>
@@ -70,13 +73,13 @@ public sealed class PhotoLibrary : IDisposable
         try
         {
             Migrator.Apply(connection);
+            return new PhotoLibrary(dataDirectory, connection, drives ?? new WindowsDrives());
         }
         catch
         {
             connection.Dispose();
             throw;
         }
-        return new PhotoLibrary(dataDirectory, connection, drives ?? new WindowsDrives());
     }
 
     /// <summary>True until the first Source is added.</summary>
@@ -125,6 +128,22 @@ public sealed class PhotoLibrary : IDisposable
     /// <summary>Stops scanning <paramref name="folder"/>. Photos already found in it stay in the library.</summary>
     public void RemoveSource(string folder) =>
         db.Execute(null, "DELETE FROM sources WHERE path = $path", ("$path", Folders.Normalize(folder)));
+
+    /// <summary>The Developed folders, ordered by path.</summary>
+    public IReadOnlyList<string> ListDevelopedFolders() => developed.List();
+
+    /// <summary>
+    /// Marks <paramref name="folder"/> as a Developed folder, or unmarks it, and remembers that. Every Photo with a Copy
+    /// in it (or in a subfolder of it) is Developed from then on: not offered for review and not counted in its Session,
+    /// wherever its other Copies lie. The list changes at once, without a scan. The folder need not be a Source.
+    /// </summary>
+    public void SetDevelopedFolder(string folder, bool developed) => this.developed.Set(folder, developed);
+
+    /// <summary>True when <paramref name="path"/> (a file or a folder) is a Developed folder or lies inside one.</summary>
+    public bool IsInDevelopedFolder(string path) => developed.Contains(path);
+
+    /// <summary>True when the Photo has a Copy in a Developed folder: it is not offered for review.</summary>
+    public bool IsDeveloped(long photoId) => developed.IsDeveloped(photoId);
 
     /// <summary>
     /// The folder that receives the Kept Photos, one subfolder per Session. Null until the photographer chooses it
@@ -209,11 +228,16 @@ public sealed class PhotoLibrary : IDisposable
         return new SourceCheck(last.At, last.New, last.Photos, last.Gone, notConnected, last.Unreadable);
     }
 
-    /// <summary>How many Photos and Sessions are shown, how many files are known and how many Duplicates are hidden.</summary>
+    /// <summary>
+    /// How many Photos and Sessions are shown (as <see cref="ListSessions"/> shows them, so not the Developed Photos),
+    /// how many files are known and how many Duplicates are hidden.
+    /// </summary>
     public LibraryTotals Totals() => db.Query(null, """
+        WITH shown AS (SELECT session_id FROM photos
+                       WHERE session_id IS NOT NULL AND id NOT IN (SELECT photo_id FROM developed_photos))
         SELECT
-            (SELECT COUNT(*) FROM photos WHERE session_id IS NOT NULL),
-            (SELECT COUNT(DISTINCT session_id) FROM photos WHERE session_id IS NOT NULL),
+            (SELECT COUNT(*) FROM shown),
+            (SELECT COUNT(DISTINCT session_id) FROM shown),
             (SELECT COUNT(*) FROM copies),
             (SELECT COUNT(DISTINCT photo_id) FROM copies)
         """,
@@ -221,10 +245,14 @@ public sealed class PhotoLibrary : IDisposable
         .Select(c => new LibraryTotals(c.Photos, c.Sessions, c.Files, c.Files - c.PhotosWithAFile))
         .Single();
 
-    /// <summary>The Sessions, newest first.</summary>
+    /// <summary>
+    /// The Sessions, newest first, with the Photos they offer for review: Developed Photos are not counted, and a Session
+    /// whose Photos are all Developed is not listed.
+    /// </summary>
     public IReadOnlyList<SessionSummary> ListSessions() => db.Query(null, """
         SELECT s.id, s.name, MIN(p.capture_time), MAX(p.capture_time), COUNT(*)
         FROM sessions s JOIN photos p ON p.session_id = s.id
+        WHERE p.id NOT IN (SELECT photo_id FROM developed_photos)
         GROUP BY s.id
         ORDER BY MIN(p.capture_time) DESC, s.id DESC
         """,
@@ -232,11 +260,12 @@ public sealed class PhotoLibrary : IDisposable
             Db.CaptureTimeFromDb(r.GetString(2)), Db.CaptureTimeFromDb(r.GetString(3)), r.GetInt32(4)));
 
     /// <summary>
-    /// Opens a Session for review: its Photos in capture order, split into Sequences, on its first Photo.
+    /// Opens a Session for review: the Photos it offers (not the Developed ones) in capture order, split into Sequences,
+    /// on its first Photo.
     /// The result is a snapshot that needs nothing more from the library, so the review can read image files
     /// from other threads while the library stays on the screen's thread.
     /// </summary>
-    /// <exception cref="KeyNotFoundException">There is no Session with this id, or it has no Photos.</exception>
+    /// <exception cref="KeyNotFoundException">There is no Session with this id, or it offers no Photo for review.</exception>
     public ReviewState OpenReview(long sessionId)
     {
         var session = ListSessions().FirstOrDefault(s => s.Id == sessionId)
@@ -249,7 +278,7 @@ public sealed class PhotoLibrary : IDisposable
                    c.preview_offset, c.preview_length, c.preview_width, c.preview_height,
                    c.full_offset, c.full_length, c.full_width, c.full_height
             FROM photos p LEFT JOIN copies c ON c.photo_id = p.id
-            WHERE p.session_id = $session
+            WHERE p.session_id = $session AND p.id NOT IN (SELECT photo_id FROM developed_photos)
             ORDER BY p.id, c.id
             """,
             r => (Id: r.GetInt64(0), Time: Db.CaptureTimeFromDb(r.GetString(1)),

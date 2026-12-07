@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using PhotoOrganizer.Core.Developed;
 using PhotoOrganizer.Core.Grouping;
 using PhotoOrganizer.Core.Storage;
 
@@ -12,8 +13,9 @@ sealed class SessionEdits(SqliteConnection db)
 {
     /// <summary>
     /// Moves the Photo <paramref name="photoId"/> and every later Photo of the Session to a new, unnamed Session.
-    /// Returns its id, or null when the Photo is the first of its Session. Only which Session each Photo is in changes;
-    /// names and decisions do not.
+    /// Returns its id, or null when the Photo is the first of its Session that is offered for review (a Developed Photo
+    /// taken earlier does not count: the original would keep no Photo to review). Developed Photos are cut by capture
+    /// time like the others. Only which Session each Photo is in changes; names and decisions do not.
     /// </summary>
     /// <exception cref="KeyNotFoundException">The Photo is not in that Session.</exception>
     public long? Split(long sessionId, long photoId)
@@ -24,6 +26,8 @@ sealed class SessionEdits(SqliteConnection db)
             r => r.GetInt64(0), ("$session", sessionId));
         var current = photos.IndexOf(photoId);
         if (current < 0) throw new KeyNotFoundException($"Photo {photoId} is not in Session {sessionId}.");
+        var developed = db.Query(tx, $"SELECT photo_id FROM {DevelopedFolders.PhotosView}", r => r.GetInt64(0)).ToHashSet();
+        if (photos.Take(current).All(developed.Contains)) return null;
         if (SessionSplit.At(photos, current) is not { } cut) return null;
 
         var newSession = Convert.ToInt64(db.Scalar(tx, "INSERT INTO sessions (name, proposed_day) VALUES (NULL, NULL) RETURNING id"));
