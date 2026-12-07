@@ -50,7 +50,7 @@ _Avoid_: Processed, done
 The state of a **Photo** the photographer has not yet judged.
 
 **Kept**:
-The state of a **Photo** the photographer chose to develop. A **Sequence** may have any number of **Kept** **Photos**.
+The state of a **Photo** the photographer chose to develop. A **Sequence** may have any number of **Kept** **Photos**. Once **Finish** has copied a **Kept** **Photo** to the **Output folder**, its state no longer changes.
 _Avoid_: Selected, picked, best
 
 **Rejected**:
@@ -62,7 +62,7 @@ The folder that receives a **Copy** of every **Kept** **Photo**, in one subfolde
 _Avoid_: Export folder, destination
 
 **Finish**:
-To close the review of a **Session**: its **Kept** **Photos** are copied to the **Output folder** and **Clean-up** is offered for that **Session**. **Undecided** **Photos** stay in the **Session**, untouched.
+To copy a **Session**'s **Kept** **Photos** to the **Output folder**, after which **Clean-up** is offered for that **Session**. **Undecided** **Photos** stay in the **Session**, untouched, and **Finish** can be run again once more of them are judged.
 _Avoid_: Export, complete
 
 **Clean-up**:
