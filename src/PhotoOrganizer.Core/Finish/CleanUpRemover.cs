@@ -15,8 +15,9 @@ namespace PhotoOrganizer.Core.Finish;
 /// <list type="bullet">
 /// <item>a Kept Photo's Source file with its Copy in the Output folder, and its Sidecars with those that travelled
 /// with that Copy; a file that does not match stays;</item>
-/// <item>a Rejected Photo's files with each other and with its Copies that are left alone; if any differ, none of them
-/// is removed, since it is no longer clear which file the photographer judged.</item>
+/// <item>a Rejected Photo's files with each other and with every other Copy of it the library knows (left alone or out
+/// of reach); if any differ, or one cannot be read now, none of them is removed, since it is no longer clear which file
+/// the photographer judged. A Rejected Photo with a single known Copy has nothing to compare it with.</item>
 /// </list>
 /// Each file must also still have the size and content fingerprint the library knows its Photo by (it was not replaced
 /// since the scan). Protection is checked again here, whatever the plan says.
@@ -117,6 +118,12 @@ sealed class CleanUpRemover(SqliteConnection db, IRecycleBin recycleBin, CleanUp
             return verdicts;
         }
 
+        // Every other known Copy must be compared too: one that cannot be read now (a card out of the reader) holds back all.
+        if (photo.CompareWith.FirstOrDefault(c => !File.Exists(c)) is { } unreadable)
+        {
+            foreach (var file in present) verdicts[file.Path] = $"Another copy of this photo, {unreadable}, cannot be compared now.";
+            return verdicts;
+        }
         var reference = witnesses.Concat(present.Select(f => f.Path)).FirstOrDefault();
         if (reference != null && witnesses.Concat(present.Select(f => f.Path)).Any(other => !SameBytes(reference, other, cancellationToken)))
             foreach (var file in present) verdicts[file.Path] = "The copies of this photo differ from each other.";

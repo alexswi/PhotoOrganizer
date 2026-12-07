@@ -407,21 +407,46 @@ public class CleanUpTests : IDisposable
     }
 
     [Fact]
-    public void A_copy_on_a_drive_that_is_not_connected_is_not_removed_this_time_and_still_waits()
+    public void A_rejected_photo_with_a_copy_on_a_drive_that_is_not_connected_keeps_every_file_until_they_can_be_compared()
     {
         var here = t.Photo("disk/a/065A0041.CR3", "2025-08-12 09:00:00");
         var away = CopyOf(here, "usb/065A0041.CR3");
-        var session = ScanAndDecide([Decision.Rejected], "disk", "usb");
+        var other = t.Photo("disk/a/065A0042.CR3", "2025-08-12 09:05:00");
+        var session = ScanAndDecide([Decision.Rejected, Decision.Rejected], "disk", "usb");
         Directory.Move(t.PathOf("usb"), t.PathOf("usb-unplugged"));
 
         var plan = FinishThenPlan(session);
         Assert.Equal([away], plan.CleanUp.OutOfReach.Select(c => c.Path).ToArray());
-        t.Library.CleanUp(plan);
+        var result = t.Library.CleanUp(plan);
 
-        Assert.Equal([here], t.RecycleBin.Sent);
-        var after = t.Library.PlanFinish(session.Id).CleanUp;
-        Assert.True(after.HasFilesToRemove);
-        Assert.False(after.CanBeAnswered);
+        Assert.Equal([other], t.RecycleBin.Sent);
+        Assert.True(File.Exists(here));
+        Assert.Equal(here, Assert.Single(result.NotRemoved).Path);
+        Assert.True(t.Library.PlanFinish(session.Id).CleanUp.HasFilesToRemove);
+
+        Directory.Move(t.PathOf("usb-unplugged"), t.PathOf("usb"));   // plugged in again another day
+        t.Library.CleanUp(t.Library.PlanFinish(session.Id));
+        Assert.False(File.Exists(here) || File.Exists(away));
+        Assert.False(t.Library.PlanFinish(session.Id).CleanUp.HasFilesToRemove);
+    }
+
+    [Fact]
+    public void A_rejected_photo_whose_card_is_not_in_the_reader_keeps_its_copy_on_disk()
+    {
+        t.Drive("card", memoryCard: true);
+        var onCard = t.Photo("card/065A0041.CR3", "2025-08-12 09:00:00");
+        var onDisk = CopyOf(onCard, "disk/065A0041.CR3");
+        var session = ScanAndDecide([Decision.Rejected], "card", "disk");
+        Directory.Move(t.PathOf("card"), t.PathOf("card-in-a-drawer"));
+
+        var plan = FinishThenPlan(session);
+        Assert.Equal([onDisk], Paths(plan.CleanUp.Files));
+        Assert.Equal(LeftAloneReason.MemoryCard, Assert.Single(plan.CleanUp.LeftAlone).Reason);
+        var result = t.Library.CleanUp(plan);
+
+        Assert.Empty(t.RecycleBin.Sent);
+        Assert.True(File.Exists(onDisk));
+        Assert.Equal(onDisk, Assert.Single(result.NotRemoved).Path);
     }
 
     [Fact]

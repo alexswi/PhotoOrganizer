@@ -31,11 +31,12 @@ sealed class CleanUpPlanner(SqliteConnection db, IDrives drives, DevelopedFolder
                 if (Protection(path) is { } reason)
                 {
                     leftAlone.Add(new CopyLeftAlone(photo.Id, path, reason));
-                    if (File.Exists(path)) compareWith.Add(path);
+                    compareWith.Add(path);
                 }
                 else if (!File.Exists(path))
                 {
                     outOfReach.Add(new CopyOutOfReach(photo.Id, path));
+                    compareWith.Add(path);   // a Rejected Photo's files wait until this one can be compared too
                 }
                 else
                 {
@@ -46,7 +47,7 @@ sealed class CleanUpPlanner(SqliteConnection db, IDrives drives, DevelopedFolder
             if (photo.Decision == Decision.Kept)
             {
                 // The Copy in the Output folder is what each Source file must match; before the copy, where it will be.
-                compareWith = compareWith.Where(p => Folders.Contains(outputFolder, p)).Take(1).ToList();
+                compareWith = compareWith.Where(p => Folders.Contains(outputFolder, p) && File.Exists(p)).Take(1).ToList();
                 if (compareWith.Count == 0 && planned.TryGetValue(photo.Id, out var to)) compareWith.Add(to);
             }
             if (files.Count > 0) toCleanUp.Add(new PhotoToCleanUp(photo.Id, photo.Decision, files, compareWith));
