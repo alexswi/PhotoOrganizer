@@ -1,6 +1,7 @@
 ﻿<Window x:Class="PhotoOrganizer.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:PhotoOrganizer.App"
         Title="PhotoOrganizer"
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="True"
         WindowStartupLocation="Manual"
@@ -22,9 +23,21 @@
                 <TextBlock Text="Sessions" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Bottom" Margin="0,0,28,0" />
                 <TextBlock x:Name="Summary" Foreground="{StaticResource TextTertiary}" VerticalAlignment="Bottom" Margin="0,0,0,3" />
             </StackPanel>
-            <!-- Right side of the header: when the Sources were last checked and what that check found -->
+            <!-- Right side of the header: the Output folder, when the Sources were last checked and what that check found,
+                 and the Scan button. While a scan runs, its progress and Cancel take the button's place. -->
             <StackPanel x:Name="HeaderRight" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <TextBlock x:Name="OutputFolderLine" VerticalAlignment="Center" Margin="0,0,28,0">
+                    <Run Text="Output folder " Foreground="{StaticResource TextTertiary}" /><Run x:Name="OutputFolderPath"
+                        FontFamily="{StaticResource Mono}" FontSize="13" Foreground="{StaticResource TextSecondary}" />
+                </TextBlock>
                 <TextBlock x:Name="SourcesChecked" Foreground="{StaticResource TextTertiary}" VerticalAlignment="Center" />
+                <Button x:Name="ScanButton" Content="Scan" Style="{StaticResource PrimaryButton}" Focusable="False"
+                        Margin="28,0,0,0" Click="OnScanClick" />
+                <StackPanel x:Name="HeaderScanning" Orientation="Horizontal" Visibility="Collapsed">
+                    <TextBlock x:Name="HeaderScanText" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"
+                               MaxWidth="900" TextTrimming="CharacterEllipsis" />
+                    <Button Content="Cancel" Style="{StaticResource OutlineButton}" Focusable="False" Margin="20,0,0,0" Click="OnCancelScanClick" />
+                </StackPanel>
             </StackPanel>
             </Grid>
         </Border>
@@ -74,6 +87,9 @@
         <!-- Shown instead of the list while scanning or when there is nothing to list -->
         <TextBlock x:Name="Status" Grid.Row="1" Margin="52,40" FontSize="17" Foreground="{StaticResource TextSecondary}"
                    TextWrapping="Wrap" Visibility="Collapsed" />
+
+        <!-- First run, and the list of drives and folders to change what is scanned: over the header and the list -->
+        <local:FirstRunView x:Name="FirstRun" Grid.Row="0" Grid.RowSpan="2" Visibility="Collapsed" />
 
         <!-- Key bar -->
         <Border Grid.Row="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="28,0">

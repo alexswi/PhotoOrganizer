@@ -15,6 +15,8 @@ public partial class App : Application
         {
             options = StartupOptions.Parse(e.Args, Environment.GetEnvironmentVariable);
             library = PhotoLibrary.Open(options.DataDirectory);
+            if (options.OutputFolder != null && library.OutputFolder == null) library.SetOutputFolder(options.OutputFolder);
+            if (options.FolderToScan != null) library.AddSource(options.FolderToScan);
         }
         catch (Exception ex)
         {
@@ -22,7 +24,7 @@ public partial class App : Application
             Shutdown(1);
             return;
         }
-        MainWindow = new MainWindow(library, options.FolderToScan);
+        MainWindow = new MainWindow(library);
         MainWindow.Show();
     }
 
