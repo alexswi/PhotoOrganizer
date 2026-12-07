@@ -204,7 +204,8 @@ public partial class MainWindow : Window
         if (scan == null && Monitors.Current(this) is { } monitor) library.LastMonitor = monitor;
     }
 
-    void ShowSessions()
+    /// <summary>Fills the Session list and selects <paramref name="select"/>, or the first row.</summary>
+    void ShowSessions(long? select = null)
     {
         var sessions = library.ListSessions();
         var totals = library.Totals();
@@ -221,9 +222,11 @@ public partial class MainWindow : Window
         }
         Status.Visibility = Visibility.Collapsed;
         SessionList.Visibility = Visibility.Visible;
-        SessionList.SelectedIndex = 0;
+        var selected = Math.Max(0, sessions.ToList().FindIndex(s => s.Id == select));
+        SessionList.SelectedIndex = selected;
         SessionList.UpdateLayout();
-        (SessionList.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem)?.Focus();
+        SessionList.ScrollIntoView(SessionList.SelectedItem);
+        (SessionList.ItemContainerGenerator.ContainerFromIndex(selected) as ListBoxItem)?.Focus();
     }
 
     void ShowStatus(string text)
@@ -296,8 +299,21 @@ public partial class MainWindow : Window
             ScreenOnTop.Visibility = Visibility.Collapsed;
             (SessionList.ItemContainerGenerator.ContainerFromItem(SessionList.SelectedItem) as ListBoxItem)?.Focus();
         };
+        review.SplitRequested += (_, photoId) => Split(review, session, photoId);
         ScreenOnTop.Content = review;
         ScreenOnTop.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>
+    /// The split key of the review: cuts the Session at the Photo shown, refreshes the list underneath (the new Session
+    /// selected) and carries on reviewing the new Session, on that same Photo. On the first Photo nothing happens.
+    /// </summary>
+    void Split(ReviewScreen review, SessionSummary session, long photoId)
+    {
+        if (library.SplitSession(session.Id, photoId) is not { } newSession) return;
+        review.StopImages();
+        ShowSessions(select: newSession.Id);
+        OpenReview(newSession);
     }
 
     void KeyBarEntry(string action, params string[] keys)

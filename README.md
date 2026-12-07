@@ -30,7 +30,8 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   Never press Scan on real drives in a test launch: tick or `--scan` a temporary folder.
 - In the Session list Enter opens the review of the selected Session, S scans the Sources again, W goes back to the
   drives and folders, and Esc quits (or cancels a running scan). In the review, F1/F2 (or Up/Down) step through the
-  Photos, F7/F8 (or Left/Right) jump between Sequences, and Esc goes back to the list.
+  Photos, F7/F8 (or Left/Right) jump between Sequences, X splits the Session at the current Photo (the review carries
+  on in the new Session), and Esc goes back to the list.
 - The window opens on the monitor it was last on; the first time, on the widest one.
 
 ## Layout
@@ -44,15 +45,19 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
 - **`PhotoLibrary`** (`Core/PhotoLibrary.cs`) is the main seam: `Open(dataDirectory, drives)`, `Scan(folder)`,
   `RecheckSources(progress, ct)` (run on start and by the Scan button), `LastSourceCheck()`, `Totals()`,
   `ListSessions()`, `ListSources()`, `AddSource`/`RemoveSource`, `OutputFolder`/`SetOutputFolder`,
-  `IsSkipped`/`SetSkipped`, `OpenReview(sessionId)`, `LastMonitor`, `ListDevelopedFolders()`/`SetDevelopedFolder`,
-  `IsInDevelopedFolder(path)`, `IsDeveloped(photoId)`. Screens and tests call the same operations.
+  `IsSkipped`/`SetSkipped`, `OpenReview(sessionId)`, `SplitSession(sessionId, photoId)`, `LastMonitor`,
+  `ListDevelopedFolders()`/`SetDevelopedFolder`, `IsInDevelopedFolder(path)`, `IsDeveloped(photoId)`. Screens and
+  tests call the same operations.
 - **Developed** (`Core/Developed/DevelopedFolders.cs`) is worked out from the Copies when asked, never stored on the
   Photo. In SQL on the library's connection, `in_developed_folder(path)` and the temporary view
   `developed_photos(photo_id)` give the same answer; anything offered for review or counted for a Session adds
   `p.id NOT IN (SELECT photo_id FROM developed_photos)`.
 - **`IDrives`** (`Core/Scanning/Drives.cs`) is the one stand-in for the PC's drives ("is this a memory card", drive
   list, free space); tests use `FakeDrives` through `TempLibrary.Drive("card", memoryCard: true)`.
-- **Pure logic** sits in `Core/Grouping` (Sessions, Sequences) and is tested directly.
+- **Pure logic** sits in `Core/Grouping` (Sessions, Sequences, `SessionSplit`) and is tested directly.
+- **The photographer's changes to Sessions** go through `Core/Sessions/SessionEdits` (split; rename and merge belong
+  there too). Each calls `MarkTouched`: a touched Session has `proposed_day` cleared, so the proposal never puts new
+  Photos into it again; new Photos of that day get a Session of their own.
 - **The review** is `Core/Review`: `ReviewState` (the Session's Photos, Sequences and current Photo; every review key
   is one call on it), `ImagePlan` (which images to load ahead and which to drop) and `PhotoImages` (reads an embedded
   JPEG from whichever Copy can be read, or says why none can). The screen is `App/Review/ReviewScreen`, shown over

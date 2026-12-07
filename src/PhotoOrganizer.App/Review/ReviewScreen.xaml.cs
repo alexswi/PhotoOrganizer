@@ -27,6 +27,12 @@ public partial class ReviewScreen : UserControl
     /// <summary>Raised when the photographer leaves the review (Esc).</summary>
     public event EventHandler? Closed;
 
+    /// <summary>
+    /// Raised by the split key (X) with the id of the current Photo. The window asks the library to split the Session there
+    /// and carries on in a new review; on the first Photo the library does nothing.
+    /// </summary>
+    public event EventHandler<long>? SplitRequested;
+
     public ReviewScreen(ReviewState review)
     {
         this.review = review;
@@ -36,6 +42,7 @@ public partial class ReviewScreen : UserControl
         AddKey("Previous", "F1");
         AddKey("Next", "F2");
         AddKey("Sequence", "F7", "F8");
+        AddKey("Split here", "X");
         AddKey("Sessions", "Esc");
 
         review.Changed += (_, _) => Show();
@@ -49,6 +56,9 @@ public partial class ReviewScreen : UserControl
         PhotoArea.SizeChanged += (_, _) => Show();
     }
 
+    /// <summary>Stops loading images, for good: the window calls it when a split replaces this screen.</summary>
+    public void StopImages() => images.Stop();
+
     void OnKey(object sender, KeyEventArgs e)
     {
         // Alt combinations (Alt+F4) are left to Windows; F10 also arrives as Key.System and is for #10's Finish.
@@ -59,6 +69,8 @@ public partial class ReviewScreen : UserControl
             case Key.F2 or Key.Down: review.NextPhoto(); break;
             case Key.F7 or Key.Left: review.PreviousSequence(); break;
             case Key.F8 or Key.Right: review.NextSequence(); break;
+            // X, as in cut: not one of the spec's keys (F1 to F10, the arrows, Esc) nor the list's S and W.
+            case Key.X when Keyboard.Modifiers == ModifierKeys.None: SplitRequested?.Invoke(this, review.CurrentPhoto.Id); break;
             case Key.Escape:
                 images.Stop();
                 Closed?.Invoke(this, EventArgs.Empty);
