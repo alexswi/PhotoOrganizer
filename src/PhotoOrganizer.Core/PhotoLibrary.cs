@@ -170,8 +170,9 @@ public sealed class PhotoLibrary : IDisposable
     /// <summary>
     /// Re-checks every known Source once, as the app does when it starts: new files become Copies (and Photos, placed in
     /// the Session of their shooting day), files that are gone are no longer Copies (their Photos and everything recorded
-    /// about them stay), and a Source that cannot be found is reported as not connected with its Copies kept.
-    /// Nothing watches the disk afterwards.
+    /// about them stay), and a Source that cannot be found is reported as not connected with its Copies kept, unless
+    /// its drive is connected and ready and not a memory card: then the folder was deleted or moved, and its Copies are
+    /// gone. Nothing watches the disk afterwards.
     /// </summary>
     public SourceCheck RecheckSources(CancellationToken cancellationToken = default) => RecheckSources(progress: null, cancellationToken);
 
@@ -192,7 +193,7 @@ public sealed class PhotoLibrary : IDisposable
         {
             var inside = sources.Where(s => s.Id != source.Id && Folders.Contains(source.Path, s.Path) && !Folders.Contains(s.Path, source.Path))
                 .Select(s => s.Path).ToList();
-            var found = scanner.Recheck(source.Path, inside, cancellationToken);
+            var found = scanner.Recheck(source.Path, inside, MissingMeansGone(source.Path, source.IsMemoryCard), cancellationToken);
             if (!found.Connected) notConnected.Add(source);
             newFiles += found.NewCopies;
             newPhotos += found.NewPhotos;
@@ -204,6 +205,13 @@ public sealed class PhotoLibrary : IDisposable
         Remember(check);
         return check;
     }
+
+    /// <summary>
+    /// True when <paramref name="folder"/>, if missing, was deleted or moved: its drive is connected and ready. A folder
+    /// on a memory card is never taken for gone, since another card may be in the reader.
+    /// </summary>
+    bool MissingMeansGone(string folder, bool onMemoryCard) =>
+        !onMemoryCard && !Drives.IsMemoryCard(folder) && Drives.IsReady(folder);
 
     void Remember(SourceCheck check)
     {

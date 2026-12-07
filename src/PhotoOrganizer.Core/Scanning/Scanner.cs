@@ -77,14 +77,26 @@ sealed class Scanner(SqliteConnection db, SkipRules skipRules, string? outputFol
     }
 
     /// <summary>
-    /// Re-checks one known Source. A Source whose folder cannot be found is not connected: its Copies are kept.
+    /// Re-checks one known Source. A Source whose folder cannot be found is not connected, and its Copies are kept,
+    /// unless <paramref name="missingMeansGone"/>: then its Copies are dropped as gone.
     /// Otherwise new files are recorded, and the Copies under the folder that the walk no longer found are dropped;
     /// their Photos stay. Copies are only dropped after a walk that ran to the end with the folder still there.
     /// </summary>
     /// <param name="otherSources">Sources inside <paramref name="root"/>: walked, and their gone Copies dropped, on their own.</param>
-    public FolderCheck Recheck(string root, IReadOnlyCollection<string> otherSources, CancellationToken cancellationToken)
+    /// <param name="missingMeansGone">
+    /// True when a missing folder was deleted or moved rather than not connected (it is on a drive that is there).
+    /// </param>
+    public FolderCheck Recheck(string root, IReadOnlyCollection<string> otherSources, bool missingMeansGone, CancellationToken cancellationToken)
     {
-        if (!Directory.Exists(root)) return FolderCheck.NotConnected;
+        if (!Directory.Exists(root))
+        {
+            if (!missingMeansGone) return FolderCheck.NotConnected;
+            cancellationToken.ThrowIfCancellationRequested();
+            using var dropTx = db.BeginTransaction();
+            int dropped = DropGoneCopies(dropTx, root, [], otherSources);
+            dropTx.Commit();
+            return new FolderCheck(true, 0, 0, dropped, 0);
+        }
 
         using var tx = db.BeginTransaction();
         WalkResult walk;

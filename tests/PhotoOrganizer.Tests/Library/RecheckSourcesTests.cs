@@ -107,6 +107,45 @@ public class RecheckSourcesTests : IDisposable
     }
 
     [Fact]
+    public void A_source_folder_deleted_from_a_drive_that_is_connected_is_gone_not_not_connected()
+    {
+        t.Drive("disk");
+        t.Photo("disk/1.CR3", "2025-08-12 10:00:00");
+        t.Photo("disk/sorted/2.CR3", "2025-08-12 11:00:00");
+        t.Photo("disk/sorted/3.CR3", "2025-08-12 12:00:00");
+        t.Library.Scan(t.PathOf("disk"));
+        t.Library.Scan(t.PathOf("disk/sorted"));
+
+        Directory.Delete(t.PathOf("disk/sorted"), recursive: true);
+        var check = t.Reopen().RecheckSources();
+
+        Assert.Empty(check.NotConnected);
+        Assert.Equal(2, check.FilesGone);
+        Assert.Equal(1, t.Library.Totals().Files);
+        Assert.Equal(new[] { Row(2025, 8, 12, 3) }, ListedSessions());   // the Photos stay
+    }
+
+    [Fact]
+    public void A_source_on_a_drive_that_is_not_there_or_not_ready_is_not_connected()
+    {
+        t.Drive("usb");
+        t.Drive("card", memoryCard: true);
+        t.Photo("usb/photos/1.CR3", "2025-08-12 10:00:00");
+        t.Photo("card/DCIM/2.CR3", "2025-08-12 11:00:00");
+        t.Library.Scan(t.PathOf("usb/photos"));
+        t.Library.Scan(t.PathOf("card/DCIM"));
+
+        Directory.Move(t.PathOf("usb"), t.PathOf("drawer"));   // the disk is unplugged
+        t.Drives.Undeclare(t.PathOf("usb"));
+        Directory.Delete(t.PathOf("card/DCIM"), recursive: true);   // another card is in the reader
+        var check = t.Reopen().RecheckSources();
+
+        Assert.Equal(new[] { t.PathOf("usb/photos"), t.PathOf("card/DCIM") }, check.NotConnected.Select(s => s.Path));
+        Assert.Equal(0, check.FilesGone);
+        Assert.Equal(2, t.Library.Totals().Files);
+    }
+
+    [Fact]
     public void A_photo_whose_files_are_all_gone_still_counts_but_hides_no_duplicate()
     {
         var a = t.Photo("card/1.CR3", "2025-08-12 10:00:00");

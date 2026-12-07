@@ -29,6 +29,17 @@ public interface IDrives
     /// <summary>The drives that are connected and ready, in drive-letter order.</summary>
     IReadOnlyList<Drive> List();
 
+    /// <summary>
+    /// True when the drive holding <paramref name="path"/> is connected and ready (among <see cref="List"/>): a folder
+    /// missing from it was deleted or moved, where one on a drive that is not there (a card out of its reader) is not
+    /// connected. False when unsure, such as for a network path.
+    /// </summary>
+    bool IsReady(string path)
+    {
+        var root = Path.TrimEndingDirectorySeparator(RootOf(path));
+        return List().Any(d => string.Equals(Path.TrimEndingDirectorySeparator(d.Root), root, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>Free space on the drive holding <paramref name="path"/>, or null when it cannot be read.</summary>
     long? FreeBytesAt(string path);
 }
