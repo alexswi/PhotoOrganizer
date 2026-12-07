@@ -297,7 +297,11 @@ public partial class MainWindow : Window
         renaming = null;
         // The thumbnails' Photos are read from the library here, on the screen thread; only their images load later, off it.
         var rowThumbnails = library.ListThumbnails(ThumbnailsPerRow);
-        SessionList.ItemsSource = sessions.Select(s => new SessionRow(s, rowThumbnails.GetValueOrDefault(s.Id) ?? [])).ToList();
+        // Read from the library only (no file is opened), so asked on every refresh: after a review, a Finish, a Clean-up or a scan.
+        var states = library.SessionStates();
+        SessionList.ItemsSource = sessions
+            .Select(s => new SessionRow(s, states.GetValueOrDefault(s.Id), rowThumbnails.GetValueOrDefault(s.Id) ?? []))
+            .ToList();
         if (sessions.Count == 0)
         {
             ShowStatus("No CR3 files were found.");
