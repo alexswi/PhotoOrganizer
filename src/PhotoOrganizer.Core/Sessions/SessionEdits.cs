@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using PhotoOrganizer.Core.Developed;
 using PhotoOrganizer.Core.Grouping;
 using PhotoOrganizer.Core.Storage;
 
@@ -12,8 +13,9 @@ sealed class SessionEdits(SqliteConnection db)
 {
     /// <summary>
     /// Moves the Photo <paramref name="photoId"/> and every later Photo of the Session to a new, unnamed Session.
-    /// Returns its id, or null when the Photo is the first of its Session. Only which Session each Photo is in changes;
-    /// names and decisions do not.
+    /// Returns its id, or null when the Photo is the first of its Session that is offered for review (a Developed Photo
+    /// taken earlier does not count: the original would keep no Photo to review). Developed Photos are cut by capture
+    /// time like the others. Only which Session each Photo is in changes; names and decisions do not.
     /// </summary>
     /// <exception cref="KeyNotFoundException">The Photo is not in that Session.</exception>
     public long? Split(long sessionId, long photoId)
@@ -24,12 +26,14 @@ sealed class SessionEdits(SqliteConnection db)
             r => r.GetInt64(0), ("$session", sessionId));
         var current = photos.IndexOf(photoId);
         if (current < 0) throw new KeyNotFoundException($"Photo {photoId} is not in Session {sessionId}.");
+        var developed = db.Query(tx, $"SELECT photo_id FROM {DevelopedFolders.PhotosView}", r => r.GetInt64(0)).ToHashSet();
+        if (photos.Take(current).All(developed.Contains)) return null;
         if (SessionSplit.At(photos, current) is not { } cut) return null;
 
         var newSession = Convert.ToInt64(db.Scalar(tx, "INSERT INTO sessions (name, proposed_day) VALUES (NULL, NULL) RETURNING id"));
         foreach (var id in cut.Move)
             db.Execute(tx, "UPDATE photos SET session_id = $session WHERE id = $id", ("$session", newSession), ("$id", id));
-        MoveReviewPosition(tx, sessionId, newSession, cut);
+        MoveReviewPosition(tx, sessionId, newSession, cut, developed);
         MarkTouched(tx, sessionId);
         tx.Commit();
         return newSession;
@@ -37,14 +41,16 @@ sealed class SessionEdits(SqliteConnection db)
 
     /// <summary>
     /// The remembered review position (#9) follows its Photo: if that Photo moved, the new Session opens on it and
-    /// the original Session, whose Photos up to the cut were already gone through, opens on its last Photo.
+    /// the original Session, whose Photos up to the cut were already gone through, opens on its last Photo offered for
+    /// review (there is one: a split that would leave none is refused above).
     /// </summary>
-    void MoveReviewPosition(SqliteTransaction tx, long sessionId, long newSession, SessionCut<long> cut)
+    void MoveReviewPosition(SqliteTransaction tx, long sessionId, long newSession, SessionCut<long> cut, HashSet<long> developed)
     {
         if (db.Scalar(tx, "SELECT review_photo_id FROM sessions WHERE id = $id", ("$id", sessionId)) is not { } remembered
             || !cut.Move.Contains(Convert.ToInt64(remembered))) return;
         db.Execute(tx, "UPDATE sessions SET review_photo_id = $photo WHERE id = $id", ("$photo", remembered), ("$id", newSession));
-        db.Execute(tx, "UPDATE sessions SET review_photo_id = $photo WHERE id = $id", ("$photo", cut.Stay[^1]), ("$id", sessionId));
+        db.Execute(tx, "UPDATE sessions SET review_photo_id = $photo WHERE id = $id",
+            ("$photo", cut.Stay.Last(id => !developed.Contains(id))), ("$id", sessionId));
     }
 
     /// <summary>

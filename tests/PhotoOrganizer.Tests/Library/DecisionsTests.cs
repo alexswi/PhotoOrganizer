@@ -209,6 +209,21 @@ public class DecisionsTests : IDisposable
         Assert.Equal("e2.CR3", t.Library.OpenReview(evening.Id).CurrentPhoto.FileName);
     }
 
+    [Fact]
+    public void The_counts_of_the_review_leave_developed_photos_out()
+    {
+        t.Photo("disk/Processed/a.CR3", "2025-08-12 09:00:00");
+        t.Photo("disk/Card/b.CR3", "2025-08-12 09:05:00");
+        t.Photo("disk/Card/c.CR3", "2025-08-12 09:10:00");
+        t.Library.SetDevelopedFolder(t.PathOf("disk/Processed"), true);
+        t.Library.Scan(t.PathOf("disk"));
+
+        var review = OpenTheSession();
+        review.Keep();
+
+        Assert.Equal(new DecisionCounts(Kept: 1, Rejected: 0, Undecided: 1), review.Counts);
+    }
+
     static List<string> FilesUnder(string folder) =>
         Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
             .Select(f => new FileInfo(f))
