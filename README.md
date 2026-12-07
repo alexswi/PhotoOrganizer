@@ -28,7 +28,10 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   Scan). `--output <folder>` chooses the Output folder up front; `--scan <folder>` adds a Source. With both, the app
   scans that folder on start and opens on the Session list, which is the quickest way to a list in a smoke test.
   Never press Scan on real drives in a test launch: tick or `--scan` a temporary folder.
-- Session list: S scans the Sources again, W goes back to the drives and folders. Esc quits, or cancels a running scan.
+- In the Session list Enter opens the review of the selected Session, S scans the Sources again, W goes back to the
+  drives and folders, and Esc quits (or cancels a running scan). In the review, F1/F2 (or Up/Down) step through the
+  Photos, F7/F8 (or Left/Right) jump between Sequences, and Esc goes back to the list.
+- The window opens on the monitor it was last on; the first time, on the widest one.
 
 ## Layout
 
@@ -41,10 +44,14 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
 - **`PhotoLibrary`** (`Core/PhotoLibrary.cs`) is the main seam: `Open(dataDirectory, drives)`, `Scan(folder)`,
   `RecheckSources(progress, ct)` (run on start and by the Scan button), `LastSourceCheck()`, `Totals()`,
   `ListSessions()`, `ListSources()`, `AddSource`/`RemoveSource`, `OutputFolder`/`SetOutputFolder`,
-  `IsSkipped`/`SetSkipped`. Screens and tests call the same operations.
+  `IsSkipped`/`SetSkipped`, `OpenReview(sessionId)`, `LastMonitor`. Screens and tests call the same operations.
 - **`IDrives`** (`Core/Scanning/Drives.cs`) is the one stand-in for the PC's drives ("is this a memory card", drive
   list, free space); tests use `FakeDrives` through `TempLibrary.Drive("card", memoryCard: true)`.
-- **Pure logic** sits in `Core/Grouping` (Sessions now, Sequences later) and is tested directly.
+- **Pure logic** sits in `Core/Grouping` (Sessions, Sequences) and is tested directly.
+- **The review** is `Core/Review`: `ReviewState` (the Session's Photos, Sequences and current Photo; every review key
+  is one call on it), `ImagePlan` (which images to load ahead and which to drop) and `PhotoImages` (reads an embedded
+  JPEG from whichever Copy can be read, or says why none can). The screen is `App/Review/ReviewScreen`, shown over
+  the list by `MainWindow`; `App/Review/ReviewImages` decodes off the screen thread.
 - **CR3 reading** is `Core/Cr3/Cr3Reader`.
 - **Schema changes** are numbered SQL files in `src/PhotoOrganizer.Core/Storage/Migrations`; see the README there.
 - **Test helpers** in `tests/PhotoOrganizer.Tests/Support`: `TempLibrary` (temporary folder tree plus temporary

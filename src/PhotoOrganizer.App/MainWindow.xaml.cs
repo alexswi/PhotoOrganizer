@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using PhotoOrganizer.App.Review;
 using PhotoOrganizer.Core;
 
 namespace PhotoOrganizer.App;
@@ -15,13 +16,14 @@ public partial class MainWindow : Window
 {
     readonly PhotoLibrary library;
 
-    sealed record SessionRow(string DateText, string CountText);
+    sealed record SessionRow(SessionSummary Session, string DateText, string CountText);
 
     internal MainWindow(PhotoLibrary library)
     {
         this.library = library;
         InitializeComponent();
-        SourceInitialized += (_, _) => Monitors.FillWidest(this);
+        SourceInitialized += (_, _) => Monitors.Fill(this, library.LastMonitor);
+        Closing += (_, _) => RememberMonitor();
         Loaded += async (_, _) =>
         {
             Activate();
@@ -119,7 +121,7 @@ public partial class MainWindow : Window
     {
         FirstRun.Visibility = Visibility.Collapsed;
         OutputFolderPath.Text = library.OutputFolder;
-        SetKeyBar(("Choose a session", ["↑", "↓"]), ("Scan", ["S"]), ("Where to look", ["W"]), ("Quit", ["Esc"]));
+        SetKeyBar(("Choose a session", ["↑", "↓"]), ("Review", ["Enter"]), ("Scan", ["S"]), ("Where to look", ["W"]), ("Quit", ["Esc"]));
         ShowSessions();
     }
 
@@ -193,6 +195,15 @@ public partial class MainWindow : Window
     static string Count(int n, string one, string many) =>
         n == 1 ? $"1 {one}" : string.Create(CultureInfo.InvariantCulture, $"{n:N0} {many}");
 
+    /// <summary>
+    /// Remembers the monitor the window is on. Not while a scan is running: the library is busy on the scanning thread
+    /// (closing then cancels the scan and closes again once it has stopped).
+    /// </summary>
+    void RememberMonitor()
+    {
+        if (scan == null && Monitors.Current(this) is { } monitor) library.LastMonitor = monitor;
+    }
+
     void ShowSessions()
     {
         var sessions = library.ListSessions();
@@ -200,7 +211,7 @@ public partial class MainWindow : Window
         Summary.Text = $"{Count(totals.Photos, "photo", "photos")} in {Count(totals.Sessions, "session", "sessions")} shown"
             + $" · {Count(totals.DuplicatesHidden, "duplicate", "duplicates")} hidden";
         ShowLastCheck();
-        SessionList.ItemsSource = sessions.Select(s => new SessionRow(
+        SessionList.ItemsSource = sessions.Select(s => new SessionRow(s,
             s.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             s.PhotoCount == 1 ? "1 photo" : string.Create(CultureInfo.InvariantCulture, $"{s.PhotoCount:N0} photos"))).ToList();
         if (sessions.Count == 0)
@@ -261,6 +272,10 @@ public partial class MainWindow : Window
                 ShowFirstRun();
                 e.Handled = true;
                 break;
+            case Key.Enter when SessionList.SelectedItem is SessionRow row:
+                OpenReview(row.Session);
+                e.Handled = true;
+                break;
         }
     }
 
@@ -269,6 +284,20 @@ public partial class MainWindow : Window
     {
         KeyBar.Children.Clear();
         foreach (var (action, keys) in entries) KeyBarEntry(action, keys);
+    }
+
+    /// <summary>Opens the review of a Session over the list. Esc in the review comes back to the list as it was.</summary>
+    void OpenReview(SessionSummary session)
+    {
+        var review = new ReviewScreen(library.OpenReview(session.Id));
+        review.Closed += (_, _) =>
+        {
+            ScreenOnTop.Content = null;
+            ScreenOnTop.Visibility = Visibility.Collapsed;
+            (SessionList.ItemContainerGenerator.ContainerFromItem(SessionList.SelectedItem) as ListBoxItem)?.Focus();
+        };
+        ScreenOnTop.Content = review;
+        ScreenOnTop.Visibility = Visibility.Visible;
     }
 
     void KeyBarEntry(string action, params string[] keys)
