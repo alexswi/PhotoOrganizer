@@ -105,46 +105,24 @@ public partial class FirstRunView : UserControl
         UpdateScanButton();
     }
 
-    /// <summary>
-    /// One row per drive, each followed by the folders chosen inside it and the Developed folders in it. A Source on a
-    /// drive that is not connected (a card not in the reader) is listed under that drive, so it can still be unticked;
-    /// a Developed folder is listed whether ticked or not, so it can always be unmarked.
-    /// </summary>
+    /// <summary>One row per drive, each followed by its folders, as <see cref="PhotoLibrary.WhereToLook"/> groups them.</summary>
     List<PlaceRow> PlaceRows(PhotoLibrary library)
     {
-        var drives = library.Drives;
-        var sources = library.ListSources();
-        var chosen = sources.Select(s => s.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var developed = library.ListDevelopedFolders().ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var listed = drives.List();
-        var roots = listed.Select(d => d.Root)
-            .Concat(sources.Select(s => drives.RootOf(s.Path)))
-            .Concat(unticked.Select(drives.RootOf))
-            .Concat(developed.Select(drives.RootOf))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
         var rows = new List<PlaceRow>();
-        foreach (var root in roots)
+        foreach (var place in library.WhereToLook(alsoShown: unticked))
         {
-            var drive = listed.FirstOrDefault(d => string.Equals(d.Root, root, StringComparison.OrdinalIgnoreCase));
-            var note = drive == null ? (sources.FirstOrDefault(s => drives.RootOf(s.Path).Equals(root, StringComparison.OrdinalIgnoreCase))?.IsMemoryCard == true
-                    ? "memory card · not connected" : "not connected")
-                : drive.Kind switch
+            var note = place.Drive switch
+            {
+                null => place.WasMemoryCard ? "memory card · not connected" : "not connected",
+                { Kind: DriveKind.System } drive => WithFree("system drive", drive.FreeBytes),
+                { Kind: DriveKind.MemoryCard } => "memory card · scanned, never cleaned up",
+                var drive => WithFree("data drive", drive.FreeBytes),
+            };
+            rows.Add(new PlaceRow(place.Root, DriveName(place.Root), note, depth: 0, place.IsSource, OnTick));
+            foreach (var folder in place.Folders)
+                rows.Add(new PlaceRow(folder.Path, folder.Path, "", depth: 1, folder.IsSource, OnTick)
                 {
-                    DriveKind.System => WithFree("system drive", drive.FreeBytes),
-                    DriveKind.MemoryCard => "memory card · scanned, never cleaned up",
-                    _ => WithFree("data drive", drive.FreeBytes),
-                };
-            rows.Add(new PlaceRow(root, DriveName(root), note, depth: 0, chosen.Contains(root), OnTick));
-            foreach (var folder in chosen.Concat(unticked).Concat(developed)
-                         .Where(p => !string.Equals(p, root, StringComparison.OrdinalIgnoreCase)
-                             && string.Equals(drives.RootOf(p), root, StringComparison.OrdinalIgnoreCase))
-                         .Distinct(StringComparer.OrdinalIgnoreCase)
-                         .Order(StringComparer.OrdinalIgnoreCase))
-                rows.Add(new PlaceRow(folder, folder, "", depth: 1, chosen.Contains(folder), OnTick)
-                {
-                    Developed = developed.Contains(folder),
+                    Developed = folder.IsDeveloped,
                     DevelopedChanged = row => library.SetDevelopedFolder(row.Path, row.Developed),
                 });
         }
@@ -208,18 +186,9 @@ public partial class FirstRunView : UserControl
 
     static string WithFree(string kind, long? free) => free is { } bytes ? $"{kind} · {Size(bytes)} free" : kind;
 
-    /// <summary>"D:" for <c>D:\</c>; a folder declared a drive (in tests) keeps its path.</summary>
-    static string DriveName(string root) =>
-        root.Length == 3 && root[1] == ':' ? root[..2] : Path.TrimEndingDirectorySeparator(root);
+    static string DriveName(string root) => Shown.DriveName(root);
 
-    /// <summary>Sizes as Explorer shows them: 1 GB is 1024³ bytes.</summary>
-    static string Size(long bytes)
-    {
-        const double GB = 1024d * 1024 * 1024;
-        return bytes >= 10 * GB ? string.Create(CultureInfo.InvariantCulture, $"{bytes / GB:N0} GB")
-            : bytes >= GB ? string.Create(CultureInfo.InvariantCulture, $"{bytes / GB:N1} GB")
-            : string.Create(CultureInfo.InvariantCulture, $"{bytes / (1024d * 1024):N0} MB");
-    }
+    static string Size(long bytes) => Shown.Size(bytes);
 
     /// <summary>
     /// A row of "Where to look". Ticking it makes its path a Source; unticking stops scanning it. A folder row (not a

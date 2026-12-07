@@ -63,7 +63,7 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   `ListSessions()`, `ListSources()`, `AddSource`/`RemoveSource`, `OutputFolder`/`SetOutputFolder`,
   `IsSkipped`/`SetSkipped`, `OpenReview(sessionId)`, `SplitSession(sessionId, photoId)`, `PlanFinish`/`Finish`/`CleanUp`,
   `RenameSession(sessionId, name)`, `MergeWithSessionBelow(sessionId)`, `ListThumbnails(perSession)`, `DetailOf(sessionId)`, `LastMonitor`,
-  `ListDevelopedFolders()`/`SetDevelopedFolder`, `IsInDevelopedFolder(path)`, `IsDeveloped(photoId)`. Screens and
+  `ListDevelopedFolders()`/`SetDevelopedFolder`, `WhereToLook(alsoShown)` (the first-run screen's drives and folders), `IsInDevelopedFolder(path)`, `IsDeveloped(photoId)`. Screens and
   tests call the same operations.
 - **Developed** (`Core/Developed/DevelopedFolders.cs`) is worked out from the Copies when asked, never stored on the
   Photo. In SQL on the library's connection, `in_developed_folder(path)` and the temporary view

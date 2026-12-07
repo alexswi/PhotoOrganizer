@@ -148,6 +148,15 @@ public sealed class PhotoLibrary : IDisposable
     public IReadOnlyList<string> ListDevelopedFolders() => developed.List();
 
     /// <summary>
+    /// "Where to look" on the first-run screen: every drive with the Sources and Developed folders inside it. A Source
+    /// on a drive that is not connected (a card not in the reader) is listed under that drive, so it can still be
+    /// unticked; a Developed folder is listed whether it is a Source or not, so it can always be unmarked.
+    /// </summary>
+    /// <param name="alsoShown">Other folders to list under their drive, such as those unticked on this visit.</param>
+    public IReadOnlyList<DrivePlace> WhereToLook(IEnumerable<string> alsoShown) =>
+        PlaceGrouping.ByDrive(Drives, ListSources(), ListDevelopedFolders(), alsoShown);
+
+    /// <summary>
     /// Marks <paramref name="folder"/> as a Developed folder, or unmarks it, and remembers that. Every Photo with a Copy
     /// in it (or in a subfolder of it) is Developed from then on: not offered for review and not counted in its Session,
     /// wherever its other Copies lie. The list changes at once, without a scan. The folder need not be a Source.
