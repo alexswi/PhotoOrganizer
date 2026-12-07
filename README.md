@@ -32,7 +32,7 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   drives and folders, and Esc quits (or cancels a running scan). In the review, F1/F2 (or Up/Down) step through the
   Photos, F3 marks the current Photo Kept and F4 Rejected (both move on to the next Photo; a held key decides once),
   F5 keeps the current Photo and rejects the rest of its Sequence (then goes to the next Sequence), F9 undoes the
-  last of these, a whole F5 as one step (press again to walk back; the history lasts while the review is open),
+  last of these, a whole F5 as one step (press again to walk back; the history lasts until the review is left or the Session is split),
   F7/F8 (or Left/Right) jump between Sequences, X splits the Session at the current Photo (the review carries
   on in the new Session), and Esc goes back to the list. The loupe pane on the right shows part of the Photo at 100%
   (F6: 200%); click or drag on the whole Photo, or drag in the loupe, to move the spot it shows.
