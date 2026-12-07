@@ -14,13 +14,20 @@ public sealed record SessionSummary(long Id, string? Name, DateTime FirstCapture
 }
 
 /// <summary>A drive or folder the photographer lets the app scan.</summary>
-public sealed record Source(long Id, string Path);
+public sealed record Source(long Id, string Path)
+{
+    /// <summary>True when the Source was on a memory card (a removable drive) when it was chosen.</summary>
+    public bool IsMemoryCard { get; init; }
+}
 
 /// <summary>A file with a CR3 extension the scan could not read, and why. It is not recorded as a Photo.</summary>
 public sealed record UnreadableFile(string Path, string Reason);
 
 /// <summary>What one scan did.</summary>
 public sealed record ScanResult(int FilesFound, int NewCopies, int NewPhotos, IReadOnlyList<UnreadableFile> Unreadable);
+
+/// <summary>How far a running scan has got: CR3 files found so far, and the folder being read.</summary>
+public sealed record ScanProgress(int FilesFound, string Folder);
 
 /// <summary>
 /// The library below the screens: every operation the screens call, over one SQLite database.
@@ -38,17 +45,22 @@ public sealed class PhotoLibrary : IDisposable
 
     readonly SqliteConnection db;
 
-    PhotoLibrary(string dataDirectory, SqliteConnection db)
+    PhotoLibrary(string dataDirectory, SqliteConnection db, IDrives drives)
     {
         DataDirectory = dataDirectory;
         this.db = db;
+        Drives = drives;
     }
 
     /// <summary>The folder holding the database. Created if missing.</summary>
     public string DataDirectory { get; }
 
+    /// <summary>The PC's drives, as the first-run screen lists them and as the scan tells memory cards apart.</summary>
+    public IDrives Drives { get; }
+
     /// <summary>Opens (creating and migrating if needed) the library kept in <paramref name="dataDirectory"/>.</summary>
-    public static PhotoLibrary Open(string dataDirectory)
+    /// <param name="drives">The PC's drives; tests pass a stand-in that declares temporary folders to be drives and memory cards.</param>
+    public static PhotoLibrary Open(string dataDirectory, IDrives? drives = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         dataDirectory = Path.GetFullPath(dataDirectory);
@@ -63,7 +75,7 @@ public sealed class PhotoLibrary : IDisposable
             connection.Dispose();
             throw;
         }
-        return new PhotoLibrary(dataDirectory, connection);
+        return new PhotoLibrary(dataDirectory, connection, drives ?? new WindowsDrives());
     }
 
     /// <summary>True until the first Source is added.</summary>
@@ -75,7 +87,52 @@ public sealed class PhotoLibrary : IDisposable
     /// Scanning the same folder again changes nothing unless files changed.
     /// </summary>
     public ScanResult Scan(string folder, CancellationToken cancellationToken = default) =>
-        new Scanner(db).Scan(folder, cancellationToken);
+        Scan(folder, progress: null, cancellationToken);
+
+    /// <inheritdoc cref="Scan(string, CancellationToken)"/>
+    /// <param name="progress">Told the number of files found and the folder being read, from the scanning thread.</param>
+    public ScanResult Scan(string folder, IProgress<ScanProgress>? progress, CancellationToken cancellationToken = default)
+    {
+        var root = Folders.Normalize(folder);
+        if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"Folder not found: {root}");
+        AddSource(root);
+        return NewScanner(progress).Scan(root, cancellationToken);
+    }
+
+    Scanner NewScanner(IProgress<ScanProgress>? progress) =>
+        new(db, new SkipRules(Drives, Enum.GetValues<SkippedFolder>().Where(IsSkipped).ToHashSet()), OutputFolder, progress);
+
+    /// <summary>True when scans pass over folders of this kind. Every kind is skipped until the photographer says otherwise.</summary>
+    public bool IsSkipped(SkippedFolder folder) => GetSetting(SkipSetting(folder)) != "0";
+
+    /// <summary>Turns skipping folders of this kind on or off for every later scan.</summary>
+    public void SetSkipped(SkippedFolder folder, bool skip) => SetSetting(SkipSetting(folder), skip ? "1" : "0");
+
+    static string SkipSetting(SkippedFolder folder) => "skip." + folder;
+
+    /// <summary>
+    /// Lets the app scan <paramref name="folder"/>, a whole drive (<c>G:\</c>) or a folder in one. Nothing is read
+    /// until a scan. Adding a Source twice changes nothing.
+    /// </summary>
+    public void AddSource(string folder)
+    {
+        var path = Folders.Normalize(folder);
+        db.Execute(null, "INSERT INTO sources (path, added_at, memory_card) VALUES ($path, $at, $card) ON CONFLICT(path) DO NOTHING",
+            ("$path", path), ("$at", DateTime.UtcNow.ToString("O")), ("$card", Drives.IsMemoryCard(path) ? 1 : 0));
+    }
+
+    /// <summary>Stops scanning <paramref name="folder"/>. Photos already found in it stay in the library.</summary>
+    public void RemoveSource(string folder) =>
+        db.Execute(null, "DELETE FROM sources WHERE path = $path", ("$path", Folders.Normalize(folder)));
+
+    /// <summary>
+    /// The folder that receives the Kept Photos, one subfolder per Session. Null until the photographer chooses it
+    /// on the first run; the app opens on the first-run screen until then.
+    /// </summary>
+    public string? OutputFolder => GetSetting(OutputFolderSetting);
+
+    /// <summary>Remembers <paramref name="folder"/> as the Output folder. It does not have to exist yet.</summary>
+    public void SetOutputFolder(string folder) => SetSetting(OutputFolderSetting, Folders.Normalize(folder));
 
     /// <summary>
     /// Re-checks every known Source once, as the app does when it starts: new files become Copies (and Photos, placed in
@@ -83,20 +140,33 @@ public sealed class PhotoLibrary : IDisposable
     /// about them stay), and a Source that cannot be found is reported as not connected with its Copies kept.
     /// Nothing watches the disk afterwards.
     /// </summary>
-    public SourceCheck RecheckSources(CancellationToken cancellationToken = default)
+    public SourceCheck RecheckSources(CancellationToken cancellationToken = default) => RecheckSources(progress: null, cancellationToken);
+
+    /// <summary>
+    /// <inheritdoc cref="RecheckSources(CancellationToken)"/>
+    /// This is also what the Scan button does, on the first run and from the Session list. A folder that is a Source
+    /// inside another Source is read once. Cancelling stops the walk, keeps what was found so far (dropping no Copy)
+    /// and throws <see cref="OperationCanceledException"/>; the next scan finds whatever the cancelled one did not reach.
+    /// </summary>
+    /// <param name="progress">Told the number of files found and the folder being read, from the scanning thread.</param>
+    public SourceCheck RecheckSources(IProgress<ScanProgress>? progress, CancellationToken cancellationToken = default)
     {
-        var scanner = new Scanner(db);
+        var scanner = NewScanner(progress);
         int newFiles = 0, newPhotos = 0, gone = 0, unreadable = 0;
         var notConnected = new List<Source>();
-        foreach (var source in ListSources())
+        var sources = ListSources();
+        foreach (var source in sources)
         {
-            var found = scanner.Recheck(source.Path, cancellationToken);
+            var inside = sources.Where(s => s.Id != source.Id && Folders.Contains(source.Path, s.Path) && !Folders.Contains(s.Path, source.Path))
+                .Select(s => s.Path).ToList();
+            var found = scanner.Recheck(source.Path, inside, cancellationToken);
             if (!found.Connected) notConnected.Add(source);
             newFiles += found.NewCopies;
             newPhotos += found.NewPhotos;
             gone += found.GoneCopies;
             unreadable += found.Unreadable;
         }
+        scanner.ReportProgress();
         var check = new SourceCheck(DateTime.UtcNow, newFiles, newPhotos, gone, notConnected, unreadable);
         Remember(check);
         return check;
@@ -131,10 +201,10 @@ public sealed class PhotoLibrary : IDisposable
             .SingleOrDefault();
         if (last.Id == 0) return null;
         var notConnected = db.Query(null, """
-            SELECT s.id, s.path FROM source_check_not_connected n JOIN sources s ON s.id = n.source_id
+            SELECT s.id, s.path, s.memory_card FROM source_check_not_connected n JOIN sources s ON s.id = n.source_id
             WHERE n.check_id = $check ORDER BY s.id
             """,
-            r => new Source(r.GetInt64(0), r.GetString(1)), ("$check", last.Id));
+            r => new Source(r.GetInt64(0), r.GetString(1)) { IsMemoryCard = r.GetInt64(2) != 0 }, ("$check", last.Id));
         return new SourceCheck(last.At, last.New, last.Photos, last.Gone, notConnected, last.Unreadable);
     }
 
@@ -215,7 +285,16 @@ public sealed class PhotoLibrary : IDisposable
 
     /// <summary>The Sources, in the order they were added.</summary>
     public IReadOnlyList<Source> ListSources() =>
-        db.Query(null, "SELECT id, path FROM sources ORDER BY id", r => new Source(r.GetInt64(0), r.GetString(1)));
+        db.Query(null, "SELECT id, path, memory_card FROM sources ORDER BY id",
+            r => new Source(r.GetInt64(0), r.GetString(1)) { IsMemoryCard = r.GetInt64(2) != 0 });
+
+    const string OutputFolderSetting = "output_folder";
+
+    string? GetSetting(string key) => (string?)db.Scalar(null, "SELECT value FROM settings WHERE key = $key", ("$key", key));
+
+    void SetSetting(string key, string value) => db.Execute(null,
+        "INSERT INTO settings (key, value) VALUES ($key, $value) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        ("$key", key), ("$value", value));
 
     public void Dispose() => db.Dispose();
 }

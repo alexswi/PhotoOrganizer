@@ -13,7 +13,19 @@ public sealed class TempLibrary : IDisposable
     public TempLibrary()
     {
         Directory.CreateDirectory(PhotosRoot);
-        Library = PhotoLibrary.Open(DataDirectory);
+        Library = PhotoLibrary.Open(DataDirectory, Drives);
+    }
+
+    /// <summary>The PC's drives as the library sees them. Folders under <see cref="PhotosRoot"/> can be declared drives.</summary>
+    public FakeDrives Drives { get; } = new();
+
+    /// <summary>Creates the folder <paramref name="relative"/> and declares it the root of a drive, or of a memory card.</summary>
+    public string Drive(string relative, bool memoryCard = false)
+    {
+        var path = PathOf(relative);
+        Directory.CreateDirectory(path);
+        Drives.Declare(path, memoryCard);
+        return path;
     }
 
     /// <summary>Where tests put raw files: <c>Photo("card/100EOSR5/IMG_0001.CR3", ...)</c>.</summary>
@@ -24,7 +36,8 @@ public sealed class TempLibrary : IDisposable
 
     public PhotoLibrary Library { get; private set; }
 
-    public string PathOf(string relative) => Path.Combine(PhotosRoot, relative);
+    /// <summary>The full path of <paramref name="relative"/> under <see cref="PhotosRoot"/>, with Windows separators.</summary>
+    public string PathOf(string relative) => Path.GetFullPath(Path.Combine(PhotosRoot, relative));
 
     /// <summary>Writes a synthetic CR3 file under <see cref="PhotosRoot"/>.</summary>
     public string Photo(string relative, string captureTime, string camera = SyntheticCr3.DefaultCamera, int orientation = 1, int? contentSeed = null) =>
@@ -44,7 +57,7 @@ public sealed class TempLibrary : IDisposable
     public PhotoLibrary Reopen()
     {
         Library.Dispose();
-        Library = PhotoLibrary.Open(DataDirectory);
+        Library = PhotoLibrary.Open(DataDirectory, Drives);
         return Library;
     }
 
