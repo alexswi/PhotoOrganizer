@@ -6,7 +6,7 @@ using PhotoOrganizer.Core.Storage;
 namespace PhotoOrganizer.Core.Sessions;
 
 /// <summary>
-/// The photographer's changes to Sessions (split here; rename and merge belong here too).
+/// The photographer's changes to Sessions: split, rename and merge.
 /// A Session the photographer has changed is never changed back by the proposal: see <see cref="MarkTouched"/>.
 /// </summary>
 sealed class SessionEdits(SqliteConnection db)
@@ -37,6 +37,47 @@ sealed class SessionEdits(SqliteConnection db)
         MarkTouched(tx, sessionId);
         tx.Commit();
         return newSession;
+    }
+
+    /// <summary>
+    /// Names a Session. The name is cleaned and checked by <see cref="SessionName"/>; giving a Session the name it
+    /// already has changes nothing.
+    /// </summary>
+    /// <exception cref="ArgumentException">The name cannot be part of a folder name; the message says why.</exception>
+    /// <exception cref="KeyNotFoundException">There is no such Session.</exception>
+    public void Rename(long sessionId, string name)
+    {
+        if (SessionName.Problem(name) is { } problem) throw new ArgumentException(problem);
+        name = SessionName.Clean(name);
+        using var tx = db.BeginTransaction();
+        var found = db.Query(tx, "SELECT name FROM sessions WHERE id = $id", r => r.IsDBNull(0) ? null : r.GetString(0), ("$id", sessionId));
+        if (found.Count == 0) throw new KeyNotFoundException($"There is no Session {sessionId}.");
+        if (found[0] == name) return;
+        db.Execute(tx, "UPDATE sessions SET name = $name WHERE id = $id", ("$name", name), ("$id", sessionId));
+        MarkTouched(tx, sessionId);
+        tx.Commit();
+    }
+
+    /// <summary>
+    /// Merges Session <paramref name="otherId"/> into Session <paramref name="keepId"/>: every Photo of the other one
+    /// (Developed ones too) moves into the kept one, and the other one is gone. The kept Session keeps its name, or takes
+    /// the other's if it has none, and its remembered review position, or takes the other's if it has none.
+    /// Decisions are not touched.
+    /// </summary>
+    public void Merge(long keepId, long otherId)
+    {
+        if (keepId == otherId) throw new ArgumentException("A Session cannot be merged with itself.");
+        using var tx = db.BeginTransaction();
+        db.Execute(tx, """
+            UPDATE sessions
+            SET name = COALESCE(name, (SELECT name FROM sessions WHERE id = $other)),
+                review_photo_id = COALESCE(review_photo_id, (SELECT review_photo_id FROM sessions WHERE id = $other))
+            WHERE id = $keep
+            """, ("$keep", keepId), ("$other", otherId));
+        db.Execute(tx, "UPDATE photos SET session_id = $keep WHERE session_id = $other", ("$keep", keepId), ("$other", otherId));
+        db.Execute(tx, "DELETE FROM sessions WHERE id = $other", ("$other", otherId));
+        MarkTouched(tx, keepId);
+        tx.Commit();
     }
 
     /// <summary>
