@@ -18,7 +18,7 @@ namespace PhotoOrganizer.Tests.Support;
 public static class SyntheticCr3
 {
     public const string DefaultCamera = "Canon EOS R5m2";
-    public const string DefaultSerialNumber = "153222400065";
+    public const string DefaultSerialNumber = "012345678901";
     public static readonly (int Width, int Height) ThumbnailSize = (16, 12), PreviewSize = (48, 32), FullSize = (96, 64);
 
     static readonly byte[] CanonUuid = Convert.FromHexString("85C0B687820F11E08111F4CE462B6A48");

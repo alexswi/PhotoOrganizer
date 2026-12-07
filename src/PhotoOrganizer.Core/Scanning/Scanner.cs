@@ -69,6 +69,8 @@ sealed class Scanner(SqliteConnection db)
             RecurseSubdirectories = true,
             IgnoreInaccessible = true,
             MatchCasing = MatchCasing.CaseInsensitive,
+            // Hidden and system entries (such as $RECYCLE.BIN) are skipped for now; #4 owns the skip rules.
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
         })
         .Where(p => string.Equals(Path.GetExtension(p), ".cr3", StringComparison.OrdinalIgnoreCase));
 

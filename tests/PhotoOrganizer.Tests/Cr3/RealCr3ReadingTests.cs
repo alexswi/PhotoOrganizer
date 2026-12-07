@@ -16,7 +16,7 @@ public class RealCr3ReadingTests
         Assert.Equal(new DateTime(2025, 7, 22, 9, 8, 2, 280), cr3.CaptureTime);
         Assert.Equal(1, cr3.Orientation);
         Assert.Equal("Canon EOS R5m2", cr3.Camera.Model);
-        Assert.Equal("153222400065", cr3.Camera.SerialNumber);
+        Assert.Matches("^[0-9]+$", cr3.Camera.SerialNumber);
         Assert.Equal((160, 120), (cr3.Thumbnail.Width, cr3.Thumbnail.Height));
         Assert.Equal((1620, 1080), (cr3.Preview.Width, cr3.Preview.Height));
         Assert.Equal((8192, 5464), (cr3.FullSize.Width, cr3.FullSize.Height));

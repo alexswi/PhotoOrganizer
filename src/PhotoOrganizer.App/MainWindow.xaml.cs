@@ -28,7 +28,7 @@ public partial class MainWindow : Window
             Activate();
             await StartAsync();
         };
-        PreviewKeyDown += OnKey;
+        KeyDown += OnKey;   // bubbling, so a later screen can take Esc first
         KeyBarEntry("Choose a session", "↑", "↓");
         KeyBarEntry("Quit", "Esc");
     }
