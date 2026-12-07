@@ -202,4 +202,47 @@ public class SessionDetailTests : IDisposable
         Assert.Equal(["card: 1, 0 repeated"], Folders(detail));
         Assert.Equal(1, detail.PhotosWithNoCopy);
     }
+
+    [Fact]
+    public void A_folder_on_a_source_that_is_not_connected_says_so()
+    {
+        t.Drive("card", memoryCard: true);
+        var one = t.Photo("card/DCIM/100EOSR5/1.CR3", "2025-08-12 09:00:00", contentSeed: 1);
+        t.Photo("card/DCIM/100EOSR5/2.CR3", "2025-08-12 09:01:00", contentSeed: 2);
+        Directory.CreateDirectory(t.PathOf("backup"));
+        File.Copy(one, t.PathOf("backup/1.CR3"));
+        t.Library.Scan(t.PathOf("card"));
+        t.Library.Scan(t.PathOf("backup"));
+
+        Directory.Move(t.PathOf("card"), t.PathOf("drawer"));   // the card is taken out of the reader
+        t.Reopen().RecheckSources();
+
+        var folders = Detail().Folders;
+
+        Assert.Equal(
+            [(t.PathOf(@"card\DCIM\100EOSR5"), t.PathOf("card"), true, true), (t.PathOf("backup"), t.PathOf("backup"), false, false)],
+            folders.Select(f => (f.Path, f.Source?.Path, f.Source?.IsMemoryCard ?? false, f.NotConnected)));
+    }
+
+    [Fact]
+    public void After_finish_the_output_subfolder_is_listed_last_and_the_copied_photos_are_marked()
+    {
+        // One Sequence, so the pane shows all three.
+        t.Photo("card/1.CR3", "2025-08-12 09:00:00.0", contentSeed: 1);
+        t.Photo("card/2.CR3", "2025-08-12 09:00:00.2", contentSeed: 2);
+        t.Photo("card/3.CR3", "2025-08-12 09:00:00.4", contentSeed: 3);
+        t.Library.Scan(t.PathOf("card"));
+        t.Library.SetOutputFolder(t.PathOf("out"));
+        var review = t.Library.OpenReview(TheSession().Id);
+        review.Keep();
+        review.Keep();
+        t.Library.Finish(t.Library.PlanFinish(TheSession().Id));
+
+        var detail = Detail();
+
+        Assert.Equal(
+            [("card", 3, false), (@"out\2025-08-12", 2, true)],
+            detail.Folders.Select(f => (Path.GetRelativePath(t.PhotosRoot, f.Path), f.Photos, f.InOutputFolder)));
+        Assert.Equal([true, true, false], detail.Stopped.Sequences.SelectMany(s => s.Photos).Select(p => p.IsCopied));
+    }
 }

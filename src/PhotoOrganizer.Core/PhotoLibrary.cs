@@ -320,7 +320,8 @@ public sealed class PhotoLibrary : IDisposable
     /// </summary>
     /// <exception cref="KeyNotFoundException">There is no Session with this id, or it offers no Photo for review.</exception>
     public SessionDetail DetailOf(long sessionId) =>
-        SessionDetails.Of(OpenReview(sessionId), LibraryReviewStore.PositionOf(db, sessionId), OutputFolder);
+        SessionDetails.Of(OpenReview(sessionId), LibraryReviewStore.PositionOf(db, sessionId), OutputFolder,
+            ListSources(), LastSourceCheck()?.NotConnected ?? []);
 
     /// <summary>
     /// Splits a Session at a Photo, as the split key of the review does: that Photo and every later one (in the review's

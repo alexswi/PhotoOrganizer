@@ -1,5 +1,6 @@
 using PhotoOrganizer.Core.Finish;
 using PhotoOrganizer.Core.Review;
+using PhotoOrganizer.Core.Scanning;
 
 namespace PhotoOrganizer.Core.Sessions;
 
@@ -31,7 +32,8 @@ public sealed record WhereStopped(long? PhotoId, IReadOnlyList<DetailSequence> S
 public sealed record DetailSequence(int Number, IReadOnlyList<DetailPhoto> Photos, bool HoldsStop);
 
 /// <summary>A Photo of a <see cref="DetailSequence"/> with its decision.</summary>
-public sealed record DetailPhoto(ReviewPhoto Photo, Decision Decision);
+/// <param name="IsCopied">True for a Kept Photo that Finish has copied to the Output folder (its decision is locked).</param>
+public sealed record DetailPhoto(ReviewPhoto Photo, Decision Decision, bool IsCopied);
 
 /// <summary>A folder holding Copies of a Session's Photos (the folder the files are in, not the Source).</summary>
 /// <param name="Path">The folder.</param>
@@ -40,7 +42,13 @@ public sealed record DetailPhoto(ReviewPhoto Photo, Decision Decision);
 /// How many of those also have a Copy in a folder listed above it: the same Photos again, shown once in the review.
 /// Over the whole list, <see cref="Photos"/> minus <see cref="RepeatedAbove"/> adds up to the Photos that have a Copy.
 /// </param>
-public sealed record FilesFolder(string Path, int Photos, int RepeatedAbove);
+/// <param name="Source">The Source the folder lies in (the innermost one), or null when no Source holds it any longer.</param>
+/// <param name="NotConnected">
+/// True when its Source was not connected at the last re-check of the Sources (a card out of the reader). Taken from
+/// that check, not from the disk, so that following the selection never waits on a drive.
+/// </param>
+/// <param name="InOutputFolder">True for a folder in the Output folder, which holds the Kept Photos Finish copied; listed last.</param>
+public sealed record FilesFolder(string Path, int Photos, int RepeatedAbove, Source? Source, bool NotConnected, bool InOutputFolder);
 
 /// <summary>Works out a <see cref="SessionDetail"/> from the Session as its review opens. Pure logic: reads nothing.</summary>
 static class SessionDetails
@@ -48,27 +56,34 @@ static class SessionDetails
     /// <param name="review">The Session as <see cref="PhotoLibrary.OpenReview"/> opens it, on the Photo it would open on.</param>
     /// <param name="position">The Photo the review was last left on, as remembered; null if the Session was never opened.</param>
     /// <param name="outputFolder">The Output folder, or null while none is chosen.</param>
-    public static SessionDetail Of(ReviewState review, long? position, string? outputFolder) =>
+    /// <param name="sources">The known Sources.</param>
+    /// <param name="notConnected">The Sources the last re-check could not find.</param>
+    public static SessionDetail Of(ReviewState review, long? position, string? outputFolder,
+        IReadOnlyList<Source> sources, IReadOnlyList<Source> notConnected) =>
         new(review.Session,
             outputFolder == null ? null : Path.Combine(outputFolder, OutputSubfolder.NameOf(review.Session)),
             review.Sequences.Count,
             Stopped(review, opened: position != null),
-            Folders(review.Photos),
+            FoldersOf(review.Photos, outputFolder, sources, notConnected.Select(s => s.Id).ToHashSet()),
             review.Photos.Count(p => p.Copies.Count == 0));
 
-    static List<FilesFolder> Folders(IReadOnlyList<ReviewPhoto> photos)
+    static List<FilesFolder> FoldersOf(IReadOnlyList<ReviewPhoto> photos, string? outputFolder,
+        IReadOnlyList<Source> sources, HashSet<long> notConnected)
     {
         var folders = photos
-            .SelectMany(p => p.Copies.Select(c => (Folder: System.IO.Path.GetDirectoryName(c.Path)!, Photo: p.Id)))
+            .SelectMany(p => p.Copies.Select(c => (Folder: System.IO.Path.GetDirectoryName(c.Path)!, c.Source, Photo: p.Id)))
             .GroupBy(c => c.Folder, StringComparer.OrdinalIgnoreCase)
-            .Select(g => (Path: g.Key, Photos: g.Select(c => c.Photo).ToHashSet()))
-            .OrderByDescending(f => f.Photos.Count).ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (Path: g.Key, SourcePath: g.First().Source, Photos: g.Select(c => c.Photo).ToHashSet(),
+                InOutput: outputFolder != null && Folders.Contains(outputFolder, g.Key)))
+            .OrderBy(f => f.InOutput).ThenByDescending(f => f.Photos.Count).ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase)
             .ToList();
         var above = new HashSet<long>();
         var list = new List<FilesFolder>();
         foreach (var folder in folders)
         {
-            list.Add(new FilesFolder(folder.Path, folder.Photos.Count, folder.Photos.Count(above.Contains)));
+            var source = sources.FirstOrDefault(s => string.Equals(s.Path, folder.SourcePath, StringComparison.OrdinalIgnoreCase));
+            list.Add(new FilesFolder(folder.Path, folder.Photos.Count, folder.Photos.Count(above.Contains),
+                source, source != null && notConnected.Contains(source.Id), folder.InOutput));
             above.UnionWith(folder.Photos);
         }
         return list;
@@ -84,7 +99,7 @@ static class SessionDetails
         {
             var sequence = review.Sequences[s];
             var photos = Enumerable.Range(sequence.Start, sequence.Count)
-                .Select(i => new DetailPhoto(review.Photos[i], review.DecisionOf(i))).ToList();
+                .Select(i => new DetailPhoto(review.Photos[i], review.DecisionOf(i), review.IsCopied(i))).ToList();
             return new DetailSequence(s + 1, photos, HoldsStop: s == here);
         }).ToList();
         return new WhereStopped(opened ? review.CurrentPhoto.Id : null, sequences);
