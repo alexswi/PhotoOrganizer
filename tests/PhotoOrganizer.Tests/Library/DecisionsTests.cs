@@ -33,6 +33,50 @@ public class DecisionsTests : IDisposable
     }
 
     [Fact]
+    public void A_settled_sequence_is_there_after_the_app_is_closed_and_opened_again()
+    {
+        t.Photo("a1.CR3", "2025-08-12 09:00:00.0");
+        t.Photo("a2.CR3", "2025-08-12 09:00:00.2");
+        t.Photo("a3.CR3", "2025-08-12 09:00:00.4");
+        t.Photo("b.CR3", "2025-08-12 09:05:00");
+        t.Library.Scan(t.PhotosRoot);
+        var review = OpenTheSession();
+        review.NextPhoto();
+        review.KeepThisRejectRest();
+
+        t.Reopen();
+
+        var reopened = OpenTheSession();
+        Assert.Equal(new Dictionary<string, Decision>
+        {
+            ["a1.CR3"] = Decision.Rejected, ["a2.CR3"] = Decision.Kept, ["a3.CR3"] = Decision.Rejected, ["b.CR3"] = Decision.Undecided,
+        }, DecisionsByFile(reopened));
+        Assert.Equal("b.CR3", reopened.CurrentPhoto.FileName);
+    }
+
+    [Fact]
+    public void An_undone_decision_is_undone_in_the_library_too()
+    {
+        t.Photo("a1.CR3", "2025-08-12 09:00:00.0");
+        t.Photo("a2.CR3", "2025-08-12 09:00:00.2");
+        t.Photo("b.CR3", "2025-08-12 09:05:00");
+        t.Library.Scan(t.PhotosRoot);
+        var review = OpenTheSession();
+        review.Reject();
+        review.KeepThisRejectRest();   // on a2: a1 Rejected stays, a2 Kept
+        review.Keep();                 // on b
+        review.Undo();
+        review.Undo();
+
+        t.Reopen();
+
+        var reopened = OpenTheSession();
+        Assert.Equal(new Dictionary<string, Decision> { ["a1.CR3"] = Decision.Rejected, ["a2.CR3"] = Decision.Undecided, ["b.CR3"] = Decision.Undecided },
+            DecisionsByFile(reopened));
+        Assert.Equal("a2.CR3", reopened.CurrentPhoto.FileName);
+    }
+
+    [Fact]
     public void A_rejected_photo_found_again_on_a_memory_card_stays_rejected()
     {
         var original = t.Photo("pc/a.CR3", "2025-08-12 09:00:00");
