@@ -39,12 +39,12 @@ public class DecisionsTests : IDisposable
         t.Photo("pc/b.CR3", "2025-08-12 09:05:00");
         t.Library.Scan(t.PhotosRoot);
         OpenTheSession().Reject();
-        var card = t.PathOf("card/DCIM/a-again.CR3");
-        Directory.CreateDirectory(Path.GetDirectoryName(card)!);
-        File.Copy(original, card);
+        var card = t.Drive("card", memoryCard: true);
+        Directory.CreateDirectory(Path.Combine(card, "DCIM"));
+        File.Copy(original, Path.Combine(card, "DCIM", "a-again.CR3"));
+        t.Library.AddSource(card);
 
-        t.Library.Scan(t.PathOf("card"));
-        t.Reopen();
+        t.Reopen().RecheckSources();
 
         var review = OpenTheSession();
         Assert.Equal(2, review.Photos.Count);
