@@ -47,8 +47,12 @@
         <Grid Grid.Row="1">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" MaxWidth="1640" />
-            <ColumnDefinition Width="0*" />
+            <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
+        <!-- The detail pane of the selected Session (#17); only on a wide monitor, where it has room beside the list. -->
+        <Border x:Name="DetailColumn" Grid.Column="1" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Visibility="Collapsed">
+            <sessions:SessionDetailPane x:Name="DetailPane" />
+        </Border>
         <ListBox x:Name="SessionList" Margin="28,20" Background="Transparent" BorderThickness="0"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden" FocusVisualStyle="{x:Null}">
             <ListBox.ItemContainerStyle>
