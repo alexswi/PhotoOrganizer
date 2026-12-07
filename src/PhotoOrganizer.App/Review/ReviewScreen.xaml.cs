@@ -22,7 +22,7 @@ public partial class ReviewScreen : UserControl
     readonly List<Tile> tiles = [];
     int stripSequence = -1;
 
-    sealed record Tile(int Index, Border Outline, Image Image);
+    sealed record Tile(int Index, Border Outline, Border Picture);
 
     /// <summary>Raised when the photographer leaves the review (Esc).</summary>
     public event EventHandler? Closed;
@@ -99,14 +99,15 @@ public partial class ReviewScreen : UserControl
         return string.IsNullOrWhiteSpace(session.Name) ? date : $"{date} {session.Name}";
     }
 
-    /// <summary>The long edge, in physical pixels, of a landscape photo shown whole in the photo area.</summary>
+    /// <summary>
+    /// The long edge, in physical pixels, of a 3:2 landscape photo shown whole in the photo area. It depends on the
+    /// area only, so it stays the same from Photo to Photo and the sharper images decoded ahead stay usable.
+    /// </summary>
     int FitEdge()
     {
         var scale = VisualTreeHelper.GetDpi(this);
         double width = PhotoArea.ActualWidth * scale.DpiScaleX, height = PhotoArea.ActualHeight * scale.DpiScaleY;
-        var full = review.CurrentPhoto.Copies.FirstOrDefault()?.FullSize;
-        double aspect = full is { Width: > 0, Height: > 0 } f ? (double)f.Width / f.Height : 1.5;
-        return (int)Math.Round(Math.Min(width, height * aspect));
+        return (int)Math.Round(Math.Min(width, height * 1.5));
     }
 
     void ShowWholePhoto()
@@ -150,7 +151,7 @@ public partial class ReviewScreen : UserControl
 
     FrameworkElement NewTile(int index, int number)
     {
-        var image = new Image { Stretch = Stretch.UniformToFill };
+        var picture = new Border();
         var photo = new Border
         {
             Width = TileWidth,
@@ -162,7 +163,7 @@ public partial class ReviewScreen : UserControl
             {
                 Children =
                 {
-                    image,
+                    picture,
                     new Border
                     {
                         HorizontalAlignment = HorizontalAlignment.Left,
@@ -186,7 +187,7 @@ public partial class ReviewScreen : UserControl
         var outline = new Border { BorderThickness = new Thickness(4), CornerRadius = new CornerRadius(6), Margin = new Thickness(-6), IsHitTestVisible = false };
         var tile = new Grid { Margin = new Thickness(0, 0, 0, TileGap), Cursor = Cursors.Hand, Children = { photo, outline } };
         tile.MouseLeftButtonDown += (_, _) => review.GoTo(index);
-        tiles.Add(new Tile(index, outline, image));
+        tiles.Add(new Tile(index, outline, picture));
         SetThumbnail(index);
         return tile;
     }
@@ -196,9 +197,11 @@ public partial class ReviewScreen : UserControl
         if (images.Get(index, ImageLevel.Thumbnail)?.Bitmap is not { } bitmap) return;
         foreach (var tile in tiles.Where(t => t.Index == index))
         {
-            // Portrait thumbnails are shown whole; landscape ones fill the tile.
-            tile.Image.Stretch = bitmap.PixelHeight > bitmap.PixelWidth ? Stretch.Uniform : Stretch.UniformToFill;
-            tile.Image.Source = bitmap;
+            // Portrait thumbnails are shown whole; landscape ones fill the tile, cropped evenly top and bottom
+            // (which also cuts off the black bands Canon puts in its 4:3 thumbnail).
+            var brush = new ImageBrush(bitmap) { Stretch = bitmap.PixelHeight > bitmap.PixelWidth ? Stretch.Uniform : Stretch.UniformToFill };
+            brush.Freeze();
+            tile.Picture.Background = brush;
         }
     }
 

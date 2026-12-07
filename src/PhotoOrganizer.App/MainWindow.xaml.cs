@@ -26,7 +26,7 @@ public partial class MainWindow : Window
         this.folderToScan = folderToScan;
         InitializeComponent();
         SourceInitialized += (_, _) => Monitors.Fill(this, library.LastMonitor);
-        Closing += (_, _) => library.LastMonitor = Monitors.Current(this) ?? library.LastMonitor;
+        Closing += (_, _) => RememberMonitor();
         Loaded += async (_, _) =>
         {
             Activate();
@@ -52,7 +52,7 @@ public partial class MainWindow : Window
             ShowStatus($"Scanning {folder} …");
             try
             {
-                var result = await Task.Run(() => library.Scan(folder));
+                var result = await InBackground(() => library.Scan(folder));
                 if (result.Unreadable.Count > 0)
                     MessageBox.Show(this, $"{result.Unreadable.Count} CR3 files could not be read and were left out.", "Scan finished");
             }
@@ -68,7 +68,7 @@ public partial class MainWindow : Window
             ShowStatus("Checking sources …");
             try
             {
-                await Task.Run(() => library.RecheckSources());
+                await InBackground(() => library.RecheckSources());
             }
             catch (Exception ex)
             {
@@ -124,6 +124,22 @@ public partial class MainWindow : Window
 
     static string Count(int n, string one, string many) =>
         n == 1 ? $"1 {one}" : string.Create(CultureInfo.InvariantCulture, $"{n:N0} {many}");
+
+    bool libraryBusy;
+
+    /// <summary>Runs long library work off the screen thread. The library takes one caller at a time, so nothing else touches it meanwhile.</summary>
+    async Task<T> InBackground<T>(Func<T> work)
+    {
+        libraryBusy = true;
+        try { return await Task.Run(work); }
+        finally { libraryBusy = false; }
+    }
+
+    /// <summary>Remembers the monitor the window is on, unless a scan is still running (closing mid-scan forgets it).</summary>
+    void RememberMonitor()
+    {
+        if (!libraryBusy && Monitors.Current(this) is { } monitor) library.LastMonitor = monitor;
+    }
 
     string? AskForFolder()
     {
