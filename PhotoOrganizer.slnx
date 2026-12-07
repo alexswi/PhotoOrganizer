@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PhotoOrganizer.App/PhotoOrganizer.App.csproj" />
+    <Project Path="src/PhotoOrganizer.Core/PhotoOrganizer.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PhotoOrganizer.Tests/PhotoOrganizer.Tests.csproj" />
+  </Folder>
+</Solution>
