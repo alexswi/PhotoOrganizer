@@ -327,6 +327,21 @@ public class FinishTests : IDisposable
         Assert.Equal(["a.CR3"], plan.Copy.Photos.Select(p => Path.GetFileName(p.File.To)).ToArray());
     }
 
+    [Fact]
+    public void A_sidecar_copied_just_before_an_interruption_is_not_copied_again_and_its_photo_keeps_the_name()
+    {
+        t.Photo("card/a.CR3", "2025-08-12 09:00:00");
+        t.OtherFile("card/a.xmp", "edits");
+        var session = ScanAndDecide(Decision.Kept);
+        t.OtherFile("out/2025-08-12/a.xmp", "edits");   // the Sidecar arrived, the Photo did not
+
+        var plan = t.Library.PlanFinish(session.Id);
+        Assert.Empty(Assert.Single(plan.Copy.Photos).Sidecars);
+        t.Library.Finish(plan);
+
+        Assert.Equal(["a.CR3", "a.xmp"], FileNamesIn(Path.Combine(Output, "2025-08-12")));
+    }
+
     sealed class SyncProgress(Action<FinishProgress> report) : IProgress<FinishProgress>
     {
         public void Report(FinishProgress value) => report(value);
