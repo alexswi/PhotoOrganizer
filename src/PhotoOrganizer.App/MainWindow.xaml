@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:PhotoOrganizer.App"
+        xmlns:sessions="clr-namespace:PhotoOrganizer.App.Sessions"
         Title="PhotoOrganizer"
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="True"
         WindowStartupLocation="Manual"
@@ -57,7 +58,7 @@
                     <Setter Property="Template">
                         <Setter.Value>
                             <ControlTemplate TargetType="ListBoxItem">
-                                <Border x:Name="Row" Height="96" Padding="24,0" CornerRadius="10" Background="Transparent"
+                                <Border x:Name="Row" Height="156" Padding="24,0" CornerRadius="10" Background="Transparent"
                                         BorderThickness="2" BorderBrush="Transparent">
                                     <ContentPresenter VerticalAlignment="Center" />
                                 </Border>
@@ -73,12 +74,122 @@
                 </Style>
             </ListBox.ItemContainerStyle>
             <ListBox.ItemTemplate>
-                <DataTemplate>
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="{Binding DateText}" FontFamily="{StaticResource Mono}" FontSize="17" Width="190"
-                                   Foreground="{StaticResource Text}" VerticalAlignment="Center" />
-                        <TextBlock Text="{Binding CountText}" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
-                    </StackPanel>
+                <!-- A row: dates | name, counts and bar | state (#16) | thumbnails. The middle column takes what is
+                     left, so on a narrower window the name and counts trim before anything else gives way. -->
+                <DataTemplate DataType="{x:Type sessions:SessionRow}">
+                    <Grid Loaded="OnRowLoaded">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="190" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="200" />
+                            <!-- Room for four 150-wide thumbnails, so every row lines up whatever it has. -->
+                            <ColumnDefinition Width="632" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding DateText}" FontFamily="{StaticResource Mono}" FontSize="17" Foreground="{StaticResource Text}" />
+                            <TextBlock Text="{Binding SpanText}" FontSize="13" Foreground="{StaticResource TextTertiary}" Margin="0,6,0,0" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Margin="28,0" VerticalAlignment="Center">
+                            <Grid>
+                                <TextBlock Text="{Binding NameText}" FontSize="21" TextTrimming="CharacterEllipsis">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                            <Setter Property="Foreground" Value="{StaticResource Text}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsNamed}" Value="False">
+                                                    <Setter Property="FontWeight" Value="Medium" />
+                                                    <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                                                    <Setter Property="Visibility" Value="Hidden" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <!-- F2: the name in place. Enter saves, Esc cancels; the window answers no other key meanwhile. -->
+                                <TextBox x:Name="RenameBox" Text="{Binding RenameText, UpdateSourceTrigger=PropertyChanged}"
+                                         FontSize="21" FontWeight="SemiBold" Margin="-4,-3,0,-3" Padding="2,0"
+                                         Background="{StaticResource Ground}" Foreground="{StaticResource Text}"
+                                         CaretBrush="{StaticResource Text}" SelectionBrush="{StaticResource Amber}"
+                                         BorderBrush="{StaticResource Amber}" BorderThickness="0,0,0,2"
+                                         KeyDown="OnRenameKey" LostKeyboardFocus="OnRenameLostFocus">
+                                    <TextBox.Style>
+                                        <Style TargetType="TextBox">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBox.Style>
+                                </TextBox>
+                            </Grid>
+                            <Grid Margin="0,10,0,0">
+                                <TextBlock Text="{Binding CountsText}" Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                                                    <Setter Property="Visibility" Value="Hidden" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Text="{Binding RenameProblem}" Foreground="{StaticResource RejectedText}" TextTrimming="CharacterEllipsis">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                            <!-- Kept, then Rejected, on the Undecided track; each as wide as its share. -->
+                            <Border Height="6" CornerRadius="3" Background="{StaticResource UndecidedTrack}" Margin="0,10,0,0">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="{Binding KeptWidth}" />
+                                        <ColumnDefinition Width="{Binding RejectedWidth}" />
+                                        <ColumnDefinition Width="{Binding UndecidedWidth}" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Background="{StaticResource Kept}" CornerRadius="3,0,0,3" />
+                                    <Border Grid.Column="1" Background="{StaticResource RejectedFill}" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Grid.Column="2": the Session's state (#16). -->
+
+                        <ItemsControl Grid.Column="3" ItemsSource="{Binding Thumbnails}" VerticalAlignment="Center" HorizontalAlignment="Left" Focusable="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type sessions:ThumbnailSlot}">
+                                    <Grid Width="150" Height="100" Margin="8,0,0,0">
+                                        <Rectangle RadiusX="4" RadiusY="4" Fill="{StaticResource PhotoBackdrop}" />
+                                        <Rectangle RadiusX="4" RadiusY="4">
+                                            <Rectangle.Fill>
+                                                <ImageBrush ImageSource="{Binding Image}" Stretch="UniformToFill" />
+                                            </Rectangle.Fill>
+                                        </Rectangle>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Grid>
                 </DataTemplate>
             </ListBox.ItemTemplate>
         </ListBox>

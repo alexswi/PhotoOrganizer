@@ -28,7 +28,8 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   Scan). `--output <folder>` chooses the Output folder up front; `--scan <folder>` adds a Source. With both, the app
   scans that folder on start and opens on the Session list, which is the quickest way to a list in a smoke test.
   Never press Scan on real drives in a test launch: tick or `--scan` a temporary folder.
-- In the Session list Enter opens the review of the selected Session, F10 its Finish summary, S scans the Sources again, W goes back to the
+- In the Session list Enter opens the review of the selected Session, F2 renames it in place (Enter saves, Esc
+  cancels), M merges it with the Session below it, F10 opens its Finish summary, S scans the Sources again, W goes back to the
   drives and folders, and Esc quits (or cancels a running scan). In the review, F1/F2 (or Up/Down) step through the
   Photos, F3 marks the current Photo Kept and F4 Rejected (both move on to the next Photo; a held key decides once),
   F5 keeps the current Photo and rejects the rest of its Sequence (then goes to the next Sequence), F9 undoes the
@@ -55,7 +56,8 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
 - **`PhotoLibrary`** (`Core/PhotoLibrary.cs`) is the main seam: `Open(dataDirectory, drives)`, `Scan(folder)`,
   `RecheckSources(progress, ct)` (run on start and by the Scan button), `LastSourceCheck()`, `Totals()`,
   `ListSessions()`, `ListSources()`, `AddSource`/`RemoveSource`, `OutputFolder`/`SetOutputFolder`,
-  `IsSkipped`/`SetSkipped`, `OpenReview(sessionId)`, `SplitSession(sessionId, photoId)`, `PlanFinish`/`Finish`, `LastMonitor`,
+  `IsSkipped`/`SetSkipped`, `OpenReview(sessionId)`, `SplitSession(sessionId, photoId)`, `PlanFinish`/`Finish`,
+  `RenameSession(sessionId, name)`, `MergeWithSessionBelow(sessionId)`, `ListThumbnails(perSession)`, `LastMonitor`,
   `ListDevelopedFolders()`/`SetDevelopedFolder`, `IsInDevelopedFolder(path)`, `IsDeveloped(photoId)`. Screens and
   tests call the same operations.
 - **Developed** (`Core/Developed/DevelopedFolders.cs`) is worked out from the Copies when asked, never stored on the
@@ -65,8 +67,8 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
 - **`IDrives`** (`Core/Scanning/Drives.cs`) is the one stand-in for the PC's drives ("is this a memory card", drive
   list, free space); tests use `FakeDrives` through `TempLibrary.Drive("card", memoryCard: true)`.
 - **Pure logic** sits in `Core/Grouping` (Sessions, Sequences, `SessionSplit`) and is tested directly.
-- **The photographer's changes to Sessions** go through `Core/Sessions/SessionEdits` (split; rename and merge belong
-  there too). Each calls `MarkTouched`: a touched Session has `proposed_day` cleared, so the proposal never puts new
+- **The photographer's changes to Sessions** go through `Core/Sessions/SessionEdits` (split, rename,
+  merge; `SessionName` says which names a folder can carry). Each calls `MarkTouched`: a touched Session has `proposed_day` cleared, so the proposal never puts new
   Photos into it again; new Photos of that day get a Session of their own.
 - **The review** is `Core/Review`: `ReviewState` (the Session's Photos, Sequences, current Photo and decisions; every
   review key is one call on it; its `Loupe` holds the spot looked at closely and the zoom, the same for every Photo,
