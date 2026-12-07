@@ -340,4 +340,211 @@ public class ReviewStateTests
 
         Assert.Equal(0, review.Current);
     }
+
+    // F5 and F9. Decisions are written in position order: A = 0–2, B = 3–4, C = 5–7.
+    const Decision U = Decision.Undecided, K = Decision.Kept, R = Decision.Rejected;
+
+    static Decision[] AllDecisions(ReviewState review) => Enumerable.Range(0, review.Photos.Count).Select(review.DecisionOf).ToArray();
+
+    [Fact]
+    public void Settling_on_a_middle_photo_keeps_it_rejects_the_rest_of_its_sequence_and_goes_to_the_next_sequence()
+    {
+        var review = Review(start: 1);
+
+        review.KeepThisRejectRest();
+
+        Assert.Equal(new[] { R, K, R, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(3, review.Current);
+        Assert.Equal(+1, review.Direction);
+    }
+
+    [Fact]
+    public void Settling_on_the_first_photo_of_a_sequence()
+    {
+        var review = Review(start: 3);
+
+        review.KeepThisRejectRest();
+
+        Assert.Equal(new[] { U, U, U, K, R, U, U, U }, AllDecisions(review));
+        Assert.Equal(5, review.Current);
+    }
+
+    [Fact]
+    public void Settling_on_the_last_photo_of_a_sequence()
+    {
+        var review = Review(start: 4);
+
+        review.KeepThisRejectRest();
+
+        Assert.Equal(new[] { U, U, U, R, K, U, U, U }, AllDecisions(review));
+        Assert.Equal(5, review.Current);
+    }
+
+    [Fact]
+    public void Settling_a_sequence_of_one_photo_keeps_it_and_goes_to_the_next_sequence()
+    {
+        var review = Review(0, Photo(1, "09:00:00"), Photo(2, "09:05:00"), Photo(3, "09:05:00.1"));
+
+        review.KeepThisRejectRest();
+
+        Assert.Equal(new[] { K, U, U }, AllDecisions(review));
+        Assert.Equal(1, review.Current);
+    }
+
+    [Fact]
+    public void Settling_overrides_every_earlier_decision_in_the_sequence()
+    {
+        var review = Review(start: 0);
+        review.Keep();
+        review.Keep();
+        review.Reject();
+        review.GoTo(2);
+
+        review.KeepThisRejectRest();
+
+        Assert.Equal(new[] { R, R, K, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(3, review.Current);
+    }
+
+    [Fact]
+    public void Settling_in_the_last_sequence_ends_on_the_last_photo_of_the_session()
+    {
+        var review = Review(start: 5);
+
+        review.KeepThisRejectRest();
+
+        Assert.Equal(new[] { U, U, U, U, U, K, R, R }, AllDecisions(review));
+        Assert.Equal(7, review.Current);
+    }
+
+    [Fact]
+    public void Settling_is_announced_once_and_the_counts_follow_it()
+    {
+        var review = Review(start: 6);
+        var changes = CountChanges(review);
+
+        review.KeepThisRejectRest();
+
+        Assert.Equal(1, changes());
+        Assert.Equal(new DecisionCounts(Kept: 1, Rejected: 2, Undecided: 5), review.Counts);
+    }
+
+    [Fact]
+    public void Undo_of_a_settle_puts_every_photo_of_the_sequence_back_and_returns_to_where_it_was_made()
+    {
+        var review = Review(start: 0);
+        review.Keep();
+        review.Reject();
+        review.GoTo(1);
+        review.KeepThisRejectRest();
+
+        review.Undo();
+
+        Assert.Equal(new[] { K, R, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(1, review.Current);
+    }
+
+    [Fact]
+    public void Undo_of_a_keep_puts_the_photo_back_as_it_was_and_returns_to_it()
+    {
+        var review = Review(start: 0);
+        review.Reject();
+        review.PreviousPhoto();
+        review.Keep();
+
+        review.Undo();
+
+        Assert.Equal(new[] { R, U, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(0, review.Current);
+    }
+
+    [Fact]
+    public void Undo_of_a_reject_puts_the_photo_back_as_it_was_and_returns_to_it()
+    {
+        var review = Review(start: 2);
+        review.Reject();
+        review.NextPhoto();
+
+        review.Undo();
+
+        Assert.Equal(new[] { U, U, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(2, review.Current);
+        Assert.Equal(new DecisionCounts(Kept: 0, Rejected: 0, Undecided: 8), review.Counts);
+    }
+
+    [Fact]
+    public void Undo_walks_back_one_action_per_press_down_to_nothing()
+    {
+        var review = Review(start: 0);
+        review.Keep();               // on 0
+        review.KeepThisRejectRest(); // on 1: A settled, now on 3
+        review.Reject();             // on 3
+
+        review.Undo();
+        Assert.Equal(new[] { R, K, R, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(3, review.Current);
+
+        review.Undo();
+        Assert.Equal(new[] { K, U, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(1, review.Current);
+
+        review.Undo();
+        Assert.Equal(new[] { U, U, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(0, review.Current);
+    }
+
+    [Fact]
+    public void Undo_with_nothing_left_to_undo_does_nothing()
+    {
+        var review = Review(start: 0);
+        review.Keep();
+        review.Undo();
+        review.NextSequence();
+        var changes = CountChanges(review);
+
+        review.Undo();
+
+        Assert.Equal(3, review.Current);
+        Assert.Equal(0, changes());
+    }
+
+    [Fact]
+    public void Undo_is_announced_once()
+    {
+        var review = Review(start: 1);
+        review.KeepThisRejectRest();
+        var changes = CountChanges(review);
+
+        review.Undo();
+
+        Assert.Equal(1, changes());
+    }
+
+    [Fact]
+    public void A_key_that_changed_nothing_is_not_an_action_to_undo()
+    {
+        var review = Review(start: 0);
+        review.Keep();
+        review.PreviousPhoto();
+        review.Keep();   // already Kept: only moves on
+
+        review.Undo();
+
+        Assert.Equal(new[] { U, U, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(0, review.Current);
+    }
+
+    [Fact]
+    public void Settling_a_sequence_already_settled_that_way_only_moves_on()
+    {
+        var review = Review(start: 1);
+        review.KeepThisRejectRest();
+        review.GoTo(1);
+
+        review.KeepThisRejectRest();
+        review.Undo();
+
+        Assert.Equal(new[] { U, U, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(1, review.Current);
+    }
 }

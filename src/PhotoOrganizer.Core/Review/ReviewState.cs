@@ -11,13 +11,15 @@ namespace PhotoOrganizer.Core.Review;
 /// Not thread-safe: the screen calls it from its own thread only.
 /// Calls that change nothing (a step past either end of the Session) do not raise <see cref="Changed"/>.
 /// Every decision goes through one path (<c>Apply</c>) as a <see cref="DecisionAction"/>, saved to the
-/// <see cref="IReviewStore"/> before it is shown; the current Photo is saved on every move.
+/// <see cref="IReviewStore"/> before it is shown; the current Photo is saved on every move. The undo history holds
+/// the actions made since this review was opened (in memory only); an undo goes through <c>Apply</c> with the old values.
 /// </remarks>
 public sealed class ReviewState
 {
     readonly int[] sequenceOf;   // Sequence index of each Photo
     readonly Decision[] decisions;   // decision on each Photo, by position
     readonly IReviewStore? store;
+    readonly Stack<DecisionAction> history = new();   // decision actions made in this review, the last on top; F9 pops
 
     /// <param name="session">The Session under review.</param>
     /// <param name="photos">Its Photos, in any order; they are put in capture order here.</param>
@@ -124,32 +126,71 @@ public sealed class ReviewState
     /// The current Photo gets <paramref name="decision"/>, then the review moves on to the next Photo (on the last
     /// Photo of the Session it stays). Pressing the key of the decision a Photo already has only moves on.
     /// </summary>
-    void DecideCurrent(Decision decision)
+    void DecideCurrent(Decision decision) =>
+        Decide([Change(Current, decision)], then: Math.Min(Current + 1, Photos.Count - 1));
+
+    /// <summary>
+    /// F5. Marks the current Photo Kept and every other Photo of its Sequence Rejected, whatever they were, as one
+    /// action, then goes to the first Photo of the next Sequence (in the last Sequence, to the last Photo of the Session).
+    /// </summary>
+    public void KeepThisRejectRest()
     {
-        int next = Math.Min(Current + 1, Photos.Count - 1);
-        var action = new DecisionAction(CurrentPhoto.Id, [new DecisionChange(CurrentPhoto.Id, decisions[Current], decision)]);
-        if (!Apply(action, then: next))
+        var sequence = CurrentSequence;
+        var changes = Enumerable.Range(sequence.Start, sequence.Count)
+            .Select(i => Change(i, i == Current ? Decision.Kept : Decision.Rejected)).ToList();
+        Decide(changes, then: Math.Min(sequence.End, Photos.Count - 1));
+    }
+
+    DecisionChange Change(int index, Decision to) => new(Photos[index].Id, decisions[index], to);
+
+    /// <summary>
+    /// A decision key: the changes are made as one action from the current Photo, then the review moves on to
+    /// <paramref name="then"/>, travelling forward. When every change leaves a decision as it was, it only moves on.
+    /// </summary>
+    void Decide(IReadOnlyList<DecisionChange> changes, int then)
+    {
+        if (Apply(new DecisionAction(CurrentPhoto.Id, changes), then) is { } applied) history.Push(applied);
+        else
         {
-            if (next == Current) return;
-            store?.SavePosition(Photos[next].Id);
+            if (then == Current) return;
+            store?.SavePosition(Photos[then].Id);
         }
-        MoveTo(next);
+        MoveTo(then);
         Direction = +1;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
-    /// The one way decisions change: the action and the Photo the review goes to <paramref name="then"/> are saved
-    /// first, then the decisions are set here; the caller moves and raises <see cref="Changed"/>. Changes that leave
-    /// a decision as it was are dropped; when none is left nothing is saved and false is returned.
+    /// F9. Undoes the last decision action as one step (one F3, F4 or a whole F5): every Photo it changed gets back
+    /// the decision it had before, and the review returns to the Photo the action was made on. Pressed again, it
+    /// undoes the action before. With nothing left to undo it does nothing.
     /// </summary>
-    bool Apply(DecisionAction action, int then)
+    public void Undo()
+    {
+        if (!history.TryPeek(out var last)) return;
+        var back = last with { Changes = last.Changes.Select(c => c with { From = c.To, To = c.From }).ToList() };
+        int madeOn = IndexOf(last.MadeOn);
+        if (Apply(back, then: madeOn) is null && madeOn != Current) store?.SavePosition(last.MadeOn);
+        history.Pop();   // only once saved: if saving throws, the action can still be undone
+        MoveTo(madeOn);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// The one way decisions change, for decision keys and undo alike: the action and the Photo the review goes to
+    /// <paramref name="then"/> are saved first, then the decisions are set here; the caller moves and raises
+    /// <see cref="Changed"/>. Changes that leave a decision as it was are dropped; a rule that must leave some Photos
+    /// alone whatever key is pressed (F3/F4/F5 and F9 alike) filters here too. Returns what was applied, which is what
+    /// undo reverses, or null when no change was left (then nothing is saved).
+    /// </summary>
+    DecisionAction? Apply(DecisionAction action, int then)
     {
         var changes = action.Changes.Where(c => c.From != c.To).ToList();
-        if (changes.Count == 0) return false;
-        store?.SaveDecisions(action with { Changes = changes }, Photos[then].Id);
+        if (changes.Count == 0) return null;
+        var applied = action with { Changes = changes };
+        store?.SaveDecisions(applied, Photos[then].Id);
         foreach (var change in changes) decisions[IndexOf(change.PhotoId)] = change.To;
-        return true;
+        return applied;
     }
 
     void MoveTo(int index)
