@@ -547,4 +547,108 @@ public class ReviewStateTests
         Assert.Equal(new[] { U, U, U, U, U, U, U, U }, AllDecisions(review));
         Assert.Equal(1, review.Current);
     }
+
+    // The copied lock. A Kept Photo that Finish has copied to the Output folder keeps its decision whatever key is pressed.
+
+    /// <summary>The three-Sequence Session with Photo 2 (position 1, in A) Kept and copied, and Photo 4 (position 3) copied but Undecided.</summary>
+    static ReviewState ReviewWithACopiedPhoto(int start) =>
+        new(new SessionSummary(1, null, default, default, 0), ThreeSequences, start,
+            decisions: new Dictionary<long, Decision> { [2] = Decision.Kept }, copied: new HashSet<long> { 2, 4 });
+
+    [Fact]
+    public void A_kept_photo_copied_to_the_output_folder_is_shown_as_copied()
+    {
+        var review = ReviewWithACopiedPhoto(start: 0);
+
+        Assert.True(review.IsCopied(1));
+        Assert.False(review.IsCopied(0));
+        Assert.False(review.IsCopied(3));   // in the Output folder, but not Kept: not locked
+    }
+
+    [Fact]
+    public void Keep_does_nothing_on_a_copied_photo()
+    {
+        var review = ReviewWithACopiedPhoto(start: 1);
+        var changes = CountChanges(review);
+
+        review.Keep();
+
+        Assert.Equal(1, review.Current);
+        Assert.Equal(new[] { U, K, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(0, changes());
+    }
+
+    [Fact]
+    public void Reject_does_nothing_on_a_copied_photo()
+    {
+        var review = ReviewWithACopiedPhoto(start: 1);
+        var changes = CountChanges(review);
+
+        review.Reject();
+
+        Assert.Equal(1, review.Current);
+        Assert.Equal(new[] { U, K, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(0, changes());
+    }
+
+    [Fact]
+    public void Settling_does_nothing_on_a_copied_photo()
+    {
+        var review = ReviewWithACopiedPhoto(start: 1);
+        var changes = CountChanges(review);
+
+        review.KeepThisRejectRest();
+
+        Assert.Equal(1, review.Current);
+        Assert.Equal(new[] { U, K, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(0, changes());
+    }
+
+    [Fact]
+    public void Settling_on_another_photo_of_the_sequence_leaves_a_copied_photo_kept()
+    {
+        var review = ReviewWithACopiedPhoto(start: 0);
+
+        review.KeepThisRejectRest();
+
+        Assert.Equal(new[] { K, K, R, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(3, review.Current);
+    }
+
+    [Fact]
+    public void A_keep_made_before_the_copy_can_no_longer_be_undone()
+    {
+        var review = Review(start: 0);
+        review.Keep();
+        review.MarkCopied([1]);
+
+        review.Undo();
+
+        Assert.Equal(new[] { K, U, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.True(review.IsCopied(0));
+    }
+
+    [Fact]
+    public void Undo_of_a_settle_made_before_the_copy_puts_back_every_photo_but_the_copied_one()
+    {
+        var review = Review(start: 0);
+        review.KeepThisRejectRest();
+        review.MarkCopied([1]);
+
+        review.Undo();
+
+        Assert.Equal(new[] { K, U, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(0, review.Current);
+    }
+
+    [Fact]
+    public void Undo_never_changes_a_photo_already_copied_when_the_review_was_opened()
+    {
+        var review = ReviewWithACopiedPhoto(start: 0);
+        review.KeepThisRejectRest();   // copied Photo 2 left Kept, Photo 3 rejected
+
+        review.Undo();
+
+        Assert.Equal(new[] { U, K, U, U, U, U, U, U }, AllDecisions(review));
+    }
 }

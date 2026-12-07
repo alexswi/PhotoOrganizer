@@ -393,4 +393,26 @@ public class FinishTests : IDisposable
 
     static string[] FileNamesIn(string folder) =>
         Directory.GetFiles(folder).Select(Path.GetFileName).Order(StringComparer.OrdinalIgnoreCase).ToArray()!;
+
+    [Fact]
+    public void A_kept_photo_finish_copied_stays_in_the_review_marked_copied_and_its_decision_is_locked()
+    {
+        t.Photo("card/a.CR3", "2025-08-12 09:00:00");
+        t.Photo("card/b.CR3", "2025-08-12 09:00:00.2");
+        t.Photo("card/c.CR3", "2025-08-12 09:00:00.4");
+        var session = ScanAndDecide(Decision.Kept);
+        t.Library.Finish(t.Library.PlanFinish(session.Id));
+
+        var review = t.Library.OpenReview(session.Id);
+        review.GoTo(0);
+        review.Reject();
+        review.GoTo(1);
+        review.KeepThisRejectRest();
+
+        t.Reopen();
+        var again = t.Library.OpenReview(session.Id);
+        Assert.Equal(3, again.Photos.Count);
+        Assert.True(again.IsCopied(0));
+        Assert.Equal([Decision.Kept, Decision.Kept, Decision.Rejected], Enumerable.Range(0, 3).Select(again.DecisionOf).ToArray());
+    }
 }

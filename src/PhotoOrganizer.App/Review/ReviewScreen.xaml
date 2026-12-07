@@ -62,7 +62,8 @@
                        TextWrapping="Wrap" TextAlignment="Center" FontSize="17" Foreground="{StaticResource TextSecondary}" />
             <!-- The decision on the current Photo -->
             <StackPanel Orientation="Horizontal" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="24">
-                <Border x:Name="DecisionBadge" Padding="14,8" CornerRadius="6">
+                <!-- The 1 px border is drawn only for a copied Photo; it is always there so the badge never shifts -->
+                <Border x:Name="DecisionBadge" Padding="13,7" BorderThickness="1" CornerRadius="6">
                     <TextBlock x:Name="DecisionText" FontSize="15" />
                 </Border>
                 <!-- Without the loupe pane: whether the photo is shown whole or at 100% -->
