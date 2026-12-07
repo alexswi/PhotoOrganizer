@@ -89,7 +89,7 @@ public partial class MainWindow : Window
     {
         detailDelay.Stop();
         if (DetailColumn.Visibility != Visibility.Visible) return;
-        if (scan != null || finishing is { IsCopying: true } || ScreenOnTop.Visibility == Visibility.Visible) return;
+        if (scan != null || finishing is { IsWorking: true } || ScreenOnTop.Visibility == Visibility.Visible) return;
         if (SessionList.SelectedItem is not SessionRow row)
         {
             DetailPane.Clear();

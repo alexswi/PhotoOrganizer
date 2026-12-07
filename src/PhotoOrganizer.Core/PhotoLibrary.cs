@@ -317,7 +317,10 @@ public sealed class PhotoLibrary : IDisposable
         }
         return new ReviewState(session, photos.Select(p => new ReviewPhoto(p.Key, p.Value.Time, p.Value.Camera, p.Value.Orientation, p.Value.Copies)),
             decisions: decisions, store: new LibraryReviewStore(db, sessionId), startPhoto: LibraryReviewStore.PositionOf(db, sessionId),
-            copied: photos.Keys.Where(IsCopiedToOutputFolder));
+            // As IsCopiedToOutputFolder, from the Copies just read rather than a query per Photo.
+            copied: OutputFolder is { } output
+                ? photos.Where(p => p.Value.Copies.Any(c => Folders.Contains(output, c.Path))).Select(p => p.Key)
+                : []);
     }
 
     /// <summary>
