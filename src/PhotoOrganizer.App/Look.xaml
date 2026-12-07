@@ -1,0 +1,43 @@
+<!--
+    The look of the spec ("Look"): dark and neutral, colour only for meaning.
+    Fonts: the prototype's Inter and JetBrains Mono are not shipped; the closest faces Windows has are used.
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <SolidColorBrush x:Key="Ground" Color="#1B1C1E" />
+    <SolidColorBrush x:Key="Panel" Color="#222326" />
+    <SolidColorBrush x:Key="PanelRaised" Color="#2B2D31" />
+    <SolidColorBrush x:Key="Line" Color="#34363A" />
+    <SolidColorBrush x:Key="Text" Color="#E8E6E1" />
+    <SolidColorBrush x:Key="TextSecondary" Color="#C9CACC" />
+    <SolidColorBrush x:Key="TextTertiary" Color="#A3A5A8" />
+    <SolidColorBrush x:Key="Amber" Color="#F0B341" />
+    <SolidColorBrush x:Key="Kept" Color="#7AD39A" />
+    <SolidColorBrush x:Key="RejectedFill" Color="#B8443A" />
+    <SolidColorBrush x:Key="RejectedText" Color="#F08A80" />
+    <SolidColorBrush x:Key="KeyCapBorder" Color="#55585E" />
+
+    <FontFamily x:Key="Sans">Segoe UI Variable Text, Segoe UI</FontFamily>
+    <FontFamily x:Key="Mono">Cascadia Mono, Consolas</FontFamily>
+
+    <!-- A key cap in the key bar: monospaced label in a raised box. -->
+    <Style x:Key="KeyCap" TargetType="Border">
+        <Setter Property="MinWidth" Value="34" />
+        <Setter Property="Height" Value="28" />
+        <Setter Property="Padding" Value="6,0" />
+        <Setter Property="BorderBrush" Value="{StaticResource KeyCapBorder}" />
+        <Setter Property="BorderThickness" Value="1,1,1,3" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Background" Value="{StaticResource PanelRaised}" />
+        <Setter Property="Margin" Value="0,0,6,0" />
+    </Style>
+
+    <Style x:Key="KeyCapText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Mono}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{StaticResource Text}" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+</ResourceDictionary>

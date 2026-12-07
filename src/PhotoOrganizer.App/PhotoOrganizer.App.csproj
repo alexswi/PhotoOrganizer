@@ -1,15 +1,19 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
-  <ItemGroup>
-    <ProjectReference Include="..\PhotoOrganizer.Core\PhotoOrganizer.Core.csproj" />
-  </ItemGroup>
-
+  <!-- The screens only. Everything else lives in PhotoOrganizer.Core. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net11.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <AssemblyName>PhotoOrganizer</AssemblyName>
+    <RootNamespace>PhotoOrganizer.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PhotoOrganizer.Core\PhotoOrganizer.Core.csproj" />
+  </ItemGroup>
 
 </Project>
