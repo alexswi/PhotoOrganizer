@@ -342,6 +342,50 @@ public class FinishTests : IDisposable
         Assert.Equal(["a.CR3", "a.xmp"], FileNamesIn(Path.Combine(Output, "2025-08-12")));
     }
 
+    [Fact]
+    public void A_renamed_session_is_copied_into_a_subfolder_with_its_new_name()
+    {
+        t.Photo("card/065A0041.CR3", "2025-08-12 09:00:00");
+        var session = ScanAndDecide(Decision.Kept);
+
+        t.Library.RenameSession(session.Id, "Free Trail");
+        var plan = t.Library.PlanFinish(session.Id);
+        t.Library.Finish(plan);
+
+        var subfolder = Path.Combine(Output, "2025-08-12 Free Trail");
+        Assert.Equal(subfolder, plan.Copy.Subfolder);
+        Assert.Equal(["065A0041.CR3"], FileNamesIn(subfolder));
+        Assert.Equal(["2025-08-12 Free Trail"], Directory.GetDirectories(Output).Select(d => Path.GetFileName(d)).ToArray()!);
+    }
+
+    [Fact]
+    public void A_session_merged_after_finish_is_no_longer_finished_and_its_next_finish_copies_the_rest_into_the_merged_subfolder()
+    {
+        t.Photo("card/sat.CR3", "2025-08-03 10:00:00");
+        t.Photo("card/sun.CR3", "2025-08-04 08:00:00");
+        t.Library.Scan(t.PathOf("card"));
+        var listed = t.Library.ListSessions();
+        var (sunday, saturday) = (listed[0], listed[1]);
+        t.Library.OpenReview(sunday.Id).Keep();
+        t.Library.OpenReview(saturday.Id).Keep();
+        t.Library.Finish(t.Library.PlanFinish(sunday.Id));
+        Assert.NotNull(t.Library.FinishedAt(sunday.Id));
+        Assert.False(Directory.Exists(Path.Combine(Output, "2025-08-03")));
+
+        var merged = t.Library.MergeWithSessionBelow(sunday.Id)!;
+
+        Assert.Equal(sunday.Id, merged.Id);
+        Assert.Null(t.Reopen().FinishedAt(merged.Id));
+        var plan = t.Library.PlanFinish(merged.Id);
+        Assert.Equal(Path.Combine(Output, "2025-08-03"), plan.Copy.Subfolder);
+        Assert.Equal(["sat.CR3"], plan.Copy.Photos.Select(p => Path.GetFileName(p.File.To)).ToArray());
+        Assert.Equal(1, plan.Copy.AlreadyCopied);   // sun.CR3, already in the 2025-08-04 subfolder, is not copied again
+        t.Library.Finish(plan);
+        Assert.NotNull(t.Library.FinishedAt(merged.Id));
+        Assert.Equal(["sat.CR3"], FileNamesIn(Path.Combine(Output, "2025-08-03")));
+        Assert.Equal(["sun.CR3"], FileNamesIn(Path.Combine(Output, "2025-08-04")));
+    }
+
     sealed class SyncProgress(Action<FinishProgress> report) : IProgress<FinishProgress>
     {
         public void Report(FinishProgress value) => report(value);

@@ -14,6 +14,12 @@ namespace PhotoOrganizer.Core;
 public sealed record SessionSummary(long Id, string? Name, DateTime FirstCapture, DateTime LastCapture, int PhotoCount)
 {
     public DateOnly Date => DateOnly.FromDateTime(FirstCapture);
+
+    /// <summary>The day of its last Photo; later than <see cref="Date"/> for a Session that spans several days.</summary>
+    public DateOnly LastDate => DateOnly.FromDateTime(LastCapture);
+
+    /// <summary>How many of the Photos it offers for review are Kept, Rejected and Undecided (Developed ones are not counted).</summary>
+    public DecisionCounts Counts { get; init; } = new(0, 0, PhotoCount);
 }
 
 /// <summary>A drive or folder the photographer lets the app scan.</summary>
@@ -250,15 +256,19 @@ public sealed class PhotoLibrary : IDisposable
     /// The Sessions, newest first, with the Photos they offer for review: Developed Photos are not counted, and a Session
     /// whose Photos are all Developed is not listed.
     /// </summary>
-    public IReadOnlyList<SessionSummary> ListSessions() => db.Query(null, """
-        SELECT s.id, s.name, MIN(p.capture_time), MAX(p.capture_time), COUNT(*)
+    public IReadOnlyList<SessionSummary> ListSessions() => db.Query(null, $"""
+        SELECT s.id, s.name, MIN(p.capture_time), MAX(p.capture_time), COUNT(*),
+               SUM(p.state = {(int)Decision.Kept}), SUM(p.state = {(int)Decision.Rejected}), SUM(p.state = {(int)Decision.Undecided})
         FROM sessions s JOIN photos p ON p.session_id = s.id
         WHERE p.id NOT IN (SELECT photo_id FROM developed_photos)
         GROUP BY s.id
         ORDER BY MIN(p.capture_time) DESC, s.id DESC
         """,
         r => new SessionSummary(r.GetInt64(0), r.IsDBNull(1) ? null : r.GetString(1),
-            Db.CaptureTimeFromDb(r.GetString(2)), Db.CaptureTimeFromDb(r.GetString(3)), r.GetInt32(4)));
+            Db.CaptureTimeFromDb(r.GetString(2)), Db.CaptureTimeFromDb(r.GetString(3)), r.GetInt32(4))
+        {
+            Counts = new DecisionCounts(Kept: r.GetInt32(5), Rejected: r.GetInt32(6), Undecided: r.GetInt32(7)),
+        });
 
     /// <summary>
     /// Opens a Session for review: the Photos it offers (not the Developed ones) in capture order, split into Sequences,
@@ -359,6 +369,97 @@ public sealed class PhotoLibrary : IDisposable
         db.Scalar(null, "SELECT finished_at FROM sessions WHERE id = $id", ("$id", sessionId)) is string at
             ? DateTime.Parse(at, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)
             : null;
+
+    /// <summary>
+    /// Names a Session, as F2 in the Session list does. Spaces around the name are dropped; a name that cannot be part
+    /// of a Windows folder name is refused (see <see cref="SessionName.Problem"/>), because it becomes the end of the
+    /// Session's output subfolder. A renamed Session is never changed by a later scan: new Photos of its days arrive as
+    /// a Session of their own.
+    /// </summary>
+    /// <exception cref="ArgumentException">The name is refused; the message says why, in words for the photographer.</exception>
+    /// <exception cref="KeyNotFoundException">There is no Session with this id, or it offers no Photo for review.</exception>
+    public SessionSummary RenameSession(long sessionId, string name)
+    {
+        new SessionEdits(db).Rename(sessionId, name);
+        return ListSessions().FirstOrDefault(s => s.Id == sessionId)
+            ?? throw new KeyNotFoundException($"There is no Session {sessionId}.");
+    }
+
+    /// <summary>
+    /// Merges a Session with the one below it in <see cref="ListSessions"/> (the next older one), as M in the Session list
+    /// does, so a trip of several days becomes one Session. The merged Session holds the Photos of both, keeps the id,
+    /// the name and the review position of <paramref name="sessionId"/> (taking the other's name or position where it has
+    /// none), and starts on the earlier date. Decisions are not touched; the merged Session is no longer finished
+    /// (<see cref="FinishedAt"/> is null), as Finish has not yet run on both together. Neither day is ever changed back by a later
+    /// scan: new Photos of those days arrive as Sessions of their own. Returns the merged Session, or null when
+    /// <paramref name="sessionId"/> is the last in the list and there is nothing below it.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">There is no Session with this id in the list.</exception>
+    public SessionSummary? MergeWithSessionBelow(long sessionId)
+    {
+        var sessions = ListSessions().ToList();
+        var at = sessions.FindIndex(s => s.Id == sessionId);
+        if (at < 0) throw new KeyNotFoundException($"There is no Session {sessionId}.");
+        if (at == sessions.Count - 1) return null;
+        new SessionEdits(db).Merge(sessionId, sessions[at + 1].Id);
+        return ListSessions().Single(s => s.Id == sessionId);
+    }
+
+    /// <summary>
+    /// For every listed Session, the few Photos its row shows as thumbnails: up to <paramref name="perSession"/>, spread
+    /// evenly from its first to its last Photo in capture order. Rejected Photos are passed over unless every Photo is
+    /// Rejected; Developed ones are never shown. Each carries all its Copies, so the screen can read the thumbnail from
+    /// another Copy when one cannot be read. A snapshot: the images can be read from any thread.
+    /// </summary>
+    public IReadOnlyDictionary<long, IReadOnlyList<ReviewPhoto>> ListThumbnails(int perSession)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(perSession);
+        var chosen = db.Query(null, """
+                SELECT p.session_id, p.id, p.state FROM photos p
+                WHERE p.session_id IS NOT NULL AND p.id NOT IN (SELECT photo_id FROM developed_photos)
+                ORDER BY p.session_id, p.capture_time, p.id
+                """,
+                r => (Session: r.GetInt64(0), Id: r.GetInt64(1), Rejected: (Decision)r.GetInt32(2) == Decision.Rejected))
+            .GroupBy(p => p.Session)
+            .ToDictionary(g => g.Key, g =>
+            {
+                var shown = g.Where(p => !p.Rejected).Select(p => p.Id).ToList();
+                return SessionThumbnails.Spread(shown.Count > 0 ? shown : g.Select(p => p.Id).ToList(), perSession);
+            });
+        var photos = ReviewPhotos(chosen.Values.SelectMany(ids => ids));
+        return chosen.ToDictionary(c => c.Key, c => (IReadOnlyList<ReviewPhoto>)c.Value.Select(id => photos[id]).ToList());
+    }
+
+    /// <summary>The Photos with these ids, each with all its Copies.</summary>
+    Dictionary<long, ReviewPhoto> ReviewPhotos(IEnumerable<long> ids)
+    {
+        var sources = ListSources().Select(s => s.Path).ToList();
+        var photos = new Dictionary<long, (DateTime Time, Camera Camera, int Orientation, List<PhotoCopy> Copies)>();
+        foreach (var batch in ids.Chunk(500))
+        {
+            foreach (var row in db.Query(null, $"""
+                SELECT p.id, p.capture_time, p.camera_model, p.camera_serial, p.orientation,
+                       c.path, c.thumb_offset, c.thumb_length, c.thumb_width, c.thumb_height,
+                       c.preview_offset, c.preview_length, c.preview_width, c.preview_height,
+                       c.full_offset, c.full_length, c.full_width, c.full_height
+                FROM photos p LEFT JOIN copies c ON c.photo_id = p.id
+                WHERE p.id IN ({string.Join(",", batch)})
+                ORDER BY p.id, c.id
+                """,
+                r => (Id: r.GetInt64(0), Time: Db.CaptureTimeFromDb(r.GetString(1)),
+                      Camera: new Camera(r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3)), Orientation: r.GetInt32(4),
+                      Copy: r.IsDBNull(5) ? null : new PhotoCopy(r.GetString(5),
+                          new EmbeddedJpeg(r.GetInt64(6), r.GetInt32(7), r.GetInt32(8), r.GetInt32(9)),
+                          new EmbeddedJpeg(r.GetInt64(10), r.GetInt32(11), r.GetInt32(12), r.GetInt32(13)),
+                          new EmbeddedJpeg(r.GetInt64(14), r.GetInt32(15), r.GetInt32(16), r.GetInt32(17)),
+                          SourceOf(r.GetString(5), sources)))))
+            {
+                if (!photos.TryGetValue(row.Id, out var photo)) photos[row.Id] = photo = (row.Time, row.Camera, row.Orientation, []);
+                if (row.Copy != null) photo.Copies.Add(row.Copy);
+            }
+        }
+        return photos.ToDictionary(p => p.Key, p => new ReviewPhoto(p.Key, p.Value.Time, p.Value.Camera, p.Value.Orientation, p.Value.Copies));
+    }
 
     /// <summary>The innermost Source folder holding <paramref name="path"/>, or null.</summary>
     static string? SourceOf(string path, List<string> sources) =>
