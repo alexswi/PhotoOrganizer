@@ -33,7 +33,8 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   Photos, F3 marks the current Photo Kept and F4 Rejected (both move on to the next Photo; a held key decides once),
   F5 keeps the current Photo and rejects the rest of its Sequence (then goes to the next Sequence), F9 undoes the
   last of these, a whole F5 as one step (press again to walk back; the history lasts until the review is left or the Session is split),
-  F7/F8 (or Left/Right) jump between Sequences, X splits the Session at the current Photo (the review carries
+  F7/F8 (or Left/Right) jump between Sequences (a Kept Photo Finish has copied shows a "Copied" chip and is locked:
+  F3, F4, F5 and F9 never change it), X splits the Session at the current Photo (the review carries
   on in the new Session), F10 opens the Finish summary of the Session, and Esc goes back to the list. On a wide monitor (at least twice as wide as tall, such as
   21:9) the loupe pane on the right shows part of the Photo at 100% (F6: 200%); click or drag on the whole Photo, or
   drag in the loupe, to move the spot it shows. On a monitor that isn't wide (16:9) there is no loupe pane: F6
@@ -74,7 +75,9 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   Every decision goes through one private `Apply` path as a `DecisionAction` (the Photo it was made on plus each
   `DecisionChange` with old and new `Decision`), which `IReviewStore` saves, with the next position, before it is
   shown; plain moves save the position. Undo (F9) sends the last action back through the same path with the old
-  values, so a rule that leaves some Photos alone holds for undo too. `OpenReview` hands it a store that writes `photos.state` and
+  values, so a rule that leaves some Photos alone holds for undo too: the copied lock (`ReviewState.IsCopied`, a Kept
+  Photo with a Copy in the Output folder, from `PhotoLibrary.IsCopiedToOutputFolder`; `MarkCopied` tells an open
+  review) is that filter, and a decision key on a copied Photo does nothing at all. `OpenReview` hands it a store that writes `photos.state` and
   `sessions.review_photo_id` (a Photo id, so the review reopens where it was left), `ImagePlan` (which images to load
   ahead and which to drop) and `PhotoImages` (reads an embedded JPEG from whichever Copy can be read, or says why none
   can). The screen is `App/Review/ReviewScreen`, shown over the list by `MainWindow`; `App/Review/ReviewImages`

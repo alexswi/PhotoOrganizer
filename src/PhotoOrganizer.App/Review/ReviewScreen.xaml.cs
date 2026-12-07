@@ -31,7 +31,7 @@ public partial class ReviewScreen : UserControl
     readonly List<Tile> tiles = [];
     int stripSequence = -1;
 
-    sealed record Tile(int Index, Border Outline, Border Picture, Border Mark, System.Windows.Shapes.Path MarkSymbol);
+    sealed record Tile(int Index, Border Outline, Border Picture, Border Mark, System.Windows.Shapes.Path MarkSymbol, Border CopiedChip);
 
     // The marks drawn in the look-and-feel prototype, in a 14 px box.
     static readonly Geometry Tick = Geometry.Parse("M2.5 7.5l3 3 6-7");
@@ -197,8 +197,11 @@ public partial class ReviewScreen : UserControl
     void ShowDecision()
     {
         var decision = review.CurrentDecision;
+        bool copied = review.IsCopied(review.Current);
+        DecisionBadge.BorderBrush = copied ? (Brush)FindResource("Kept") : Brushes.Transparent;
         (DecisionText.Text, DecisionBadge.Background, DecisionText.Foreground, DecisionText.FontWeight) = decision switch
         {
+            _ when copied => ("Kept · copied to the output folder, locked", (Brush)FindResource("KeptInk"), (Brush)FindResource("Kept"), FontWeights.SemiBold),
             Decision.Kept => ("Kept", (Brush)FindResource("Kept"), (Brush)FindResource("KeptInk"), FontWeights.SemiBold),
             Decision.Rejected => ("Rejected", (Brush)FindResource("RejectedFill"), Brushes.White, FontWeights.SemiBold),
             _ => ("Undecided", (Brush)FindResource("MarkBackdrop"), (Brush)FindResource("TextSecondary"), FontWeights.Medium),
@@ -389,17 +392,34 @@ public partial class ReviewScreen : UserControl
             Margin = new Thickness(6),
             Child = symbol,
         };
-        var tile = new Grid { Margin = new Thickness(0, 0, 0, TileGap), Cursor = Cursors.Hand, Children = { photo, mark, outline } };
+        // "Copied" chip, bottom right, beside the tick of a Kept Photo already in the Output folder.
+        var copiedChip = new Border
+        {
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(6),
+            Padding = new Thickness(6, 2, 6, 2),
+            CornerRadius = new CornerRadius(4),
+            Background = (Brush)FindResource("KeptInk"),
+            BorderBrush = (Brush)FindResource("Kept"),
+            BorderThickness = new Thickness(1),
+            Child = new TextBlock { Text = "Copied", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = (Brush)FindResource("Kept") },
+        };
+        var tile = new Grid { Margin = new Thickness(0, 0, 0, TileGap), Cursor = Cursors.Hand, Children = { photo, mark, copiedChip, outline } };
         tile.MouseLeftButtonDown += (_, _) => review.GoTo(index);
-        tiles.Add(new Tile(index, outline, picture, mark, symbol));
+        tiles.Add(new Tile(index, outline, picture, mark, symbol, copiedChip));
         SetThumbnail(index);
         return tile;
     }
 
-    /// <summary>A green tick for Kept; a red cross and a dimmed thumbnail for Rejected; nothing for Undecided.</summary>
+    /// <summary>
+    /// A green tick for Kept, with a "Copied" chip once it is in the Output folder; a red cross and a dimmed thumbnail
+    /// for Rejected; nothing for Undecided.
+    /// </summary>
     void ShowMark(Tile tile)
     {
         var decision = review.DecisionOf(tile.Index);
+        tile.CopiedChip.Visibility = review.IsCopied(tile.Index) ? Visibility.Visible : Visibility.Collapsed;
         tile.Mark.Visibility = decision == Decision.Undecided ? Visibility.Collapsed : Visibility.Visible;
         tile.Picture.Opacity = decision == Decision.Rejected ? 0.35 : 1;
         if (decision == Decision.Kept)

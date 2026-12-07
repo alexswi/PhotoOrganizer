@@ -265,7 +265,8 @@ public sealed class PhotoLibrary : IDisposable
     /// with their decisions, on the Photo where the review of this Session was last left (its first Photo if never
     /// reviewed, or if that Photo is no longer offered in it). Every decision and move in the review is saved to this
     /// library as it is made, on the screen's thread; the Photos and Copies are a snapshot, so the review can read image
-    /// files from other threads.
+    /// files from other threads. A Kept Photo already copied to the Output folder (<see cref="IsCopiedToOutputFolder"/>)
+    /// stays in the review, locked (<see cref="ReviewState.IsCopied"/>); a review open during a Finish does not learn of it.
     /// </summary>
     /// <exception cref="KeyNotFoundException">There is no Session with this id, or it offers no Photo for review.</exception>
     public ReviewState OpenReview(long sessionId)
@@ -299,7 +300,8 @@ public sealed class PhotoLibrary : IDisposable
             if (row.Copy != null) photo.Copies.Add(row.Copy);
         }
         return new ReviewState(session, photos.Select(p => new ReviewPhoto(p.Key, p.Value.Time, p.Value.Camera, p.Value.Orientation, p.Value.Copies)),
-            decisions: decisions, store: new LibraryReviewStore(db, sessionId), startPhoto: LibraryReviewStore.PositionOf(db, sessionId));
+            decisions: decisions, store: new LibraryReviewStore(db, sessionId), startPhoto: LibraryReviewStore.PositionOf(db, sessionId),
+            copied: photos.Keys.Where(IsCopiedToOutputFolder));
     }
 
     /// <summary>
