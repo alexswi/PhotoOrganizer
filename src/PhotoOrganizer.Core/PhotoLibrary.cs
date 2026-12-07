@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using PhotoOrganizer.Core.Cr3;
 using PhotoOrganizer.Core.Review;
 using PhotoOrganizer.Core.Scanning;
+using PhotoOrganizer.Core.Sessions;
 using PhotoOrganizer.Core.Storage;
 
 namespace PhotoOrganizer.Core;
@@ -195,6 +196,18 @@ public sealed class PhotoLibrary : IDisposable
         }
         return new ReviewState(session, photos.Select(p => new ReviewPhoto(p.Key, p.Value.Time, p.Value.Camera, p.Value.Orientation, p.Value.Copies)));
     }
+
+    /// <summary>
+    /// Splits a Session at a Photo, as the split key of the review does: that Photo and every later one (in the review's
+    /// order) become a new, unnamed Session; the earlier ones stay in the original, which keeps its name. Decisions are
+    /// not touched. Neither Session is ever changed back by a later scan: new Photos of that day arrive as a Session of
+    /// their own. Returns the new Session, or null on the first Photo of the Session, where the split does nothing.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">The Photo is not in that Session.</exception>
+    public SessionSummary? SplitSession(long sessionId, long photoId) =>
+        new SessionEdits(db).Split(sessionId, photoId) is { } newSession
+            ? ListSessions().Single(s => s.Id == newSession)
+            : null;
 
     /// <summary>The innermost Source folder holding <paramref name="path"/>, or null.</summary>
     static string? SourceOf(string path, List<string> sources) =>

@@ -1,0 +1,44 @@
+using Microsoft.Data.Sqlite;
+using PhotoOrganizer.Core.Grouping;
+using PhotoOrganizer.Core.Storage;
+
+namespace PhotoOrganizer.Core.Sessions;
+
+/// <summary>
+/// The photographer's changes to Sessions (split here; rename and merge belong here too).
+/// A Session the photographer has changed is never changed back by the proposal: see <see cref="MarkTouched"/>.
+/// </summary>
+sealed class SessionEdits(SqliteConnection db)
+{
+    /// <summary>
+    /// Moves the Photo <paramref name="photoId"/> and every later Photo of the Session to a new, unnamed Session.
+    /// Returns its id, or null when the Photo is the first of its Session. Only which Session each Photo is in changes;
+    /// names and decisions do not.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">The Photo is not in that Session.</exception>
+    public long? Split(long sessionId, long photoId)
+    {
+        using var tx = db.BeginTransaction();
+        // The review's order: capture time, then Photo id (capture times are stored in a sortable form).
+        var photos = db.Query(tx, "SELECT id FROM photos WHERE session_id = $session ORDER BY capture_time, id",
+            r => r.GetInt64(0), ("$session", sessionId));
+        var current = photos.IndexOf(photoId);
+        if (current < 0) throw new KeyNotFoundException($"Photo {photoId} is not in Session {sessionId}.");
+        if (SessionSplit.At(photos, current) is not { } cut) return null;
+
+        var newSession = Convert.ToInt64(db.Scalar(tx, "INSERT INTO sessions (name, proposed_day) VALUES (NULL, NULL) RETURNING id"));
+        foreach (var id in cut.Move)
+            db.Execute(tx, "UPDATE photos SET session_id = $session WHERE id = $id", ("$session", newSession), ("$id", id));
+        MarkTouched(tx, sessionId);
+        tx.Commit();
+        return newSession;
+    }
+
+    /// <summary>
+    /// Marks a Session as changed by the photographer (split, renamed or merged): it stops being the proposed Session of
+    /// its shooting day, so a later scan puts new Photos of that day into a Session of their own instead of into it.
+    /// A Session is touched exactly when its <c>proposed_day</c> is null; only the proposal sets it.
+    /// </summary>
+    public void MarkTouched(SqliteTransaction tx, long sessionId) =>
+        db.Execute(tx, "UPDATE sessions SET proposed_day = NULL WHERE id = $id", ("$id", sessionId));
+}
