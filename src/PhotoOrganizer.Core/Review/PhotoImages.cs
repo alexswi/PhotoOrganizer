@@ -73,7 +73,7 @@ public static class PhotoImages
         var missing = copy.Source is { } source && !Directory.Exists(source) ? source
             : Path.GetPathRoot(path) is { Length: > 0 } root && !Directory.Exists(root) ? root
             : null;
-        if (missing != null) return $"{missing} is not connected, so {path} can't be read.";
+        if (missing != null) return $"{missing} is not connected.";
         return e switch
         {
             FileNotFoundException or DirectoryNotFoundException => $"{path} is gone.",

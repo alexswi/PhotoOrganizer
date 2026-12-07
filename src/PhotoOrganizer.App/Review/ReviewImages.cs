@@ -23,6 +23,7 @@ sealed class ReviewImages(ReviewState review)
     readonly HashSet<ImageRequest> decoding = [];
     List<ImageRequest> queue = [];
     int fitEdge;
+    bool stopped;
 
     /// <summary>Raised on the screen thread when an image has been decoded (or found unreadable).</summary>
     public event Action<ImageRequest, DecodedImage>? Loaded;
@@ -62,8 +63,6 @@ sealed class ReviewImages(ReviewState review)
         queue.Clear();
         cache.Clear();
     }
-
-    bool stopped;
 
     void Pump()
     {
