@@ -13,8 +13,12 @@ public sealed class TempLibrary : IDisposable
     public TempLibrary()
     {
         Directory.CreateDirectory(PhotosRoot);
-        Library = PhotoLibrary.Open(DataDirectory, Drives);
+        RecycleBin = new RecordingRecycleBin(root);
+        Library = PhotoLibrary.Open(DataDirectory, Drives, RecycleBin);
     }
+
+    /// <summary>Records what Clean-up removes, and moves it aside inside this temporary tree. Never the real Recycle Bin.</summary>
+    public RecordingRecycleBin RecycleBin { get; }
 
     /// <summary>The PC's drives as the library sees them. Folders under <see cref="PhotosRoot"/> can be declared drives.</summary>
     public FakeDrives Drives { get; } = new();
@@ -57,7 +61,7 @@ public sealed class TempLibrary : IDisposable
     public PhotoLibrary Reopen()
     {
         Library.Dispose();
-        Library = PhotoLibrary.Open(DataDirectory, Drives);
+        Library = PhotoLibrary.Open(DataDirectory, Drives, RecycleBin);
         return Library;
     }
 

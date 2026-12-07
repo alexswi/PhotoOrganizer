@@ -54,12 +54,14 @@ public sealed class PhotoLibrary : IDisposable
 
     readonly SqliteConnection db;
     readonly DevelopedFolders developed;
+    readonly IRecycleBin? recycleBin;
 
-    PhotoLibrary(string dataDirectory, SqliteConnection db, IDrives drives)
+    PhotoLibrary(string dataDirectory, SqliteConnection db, IDrives drives, IRecycleBin? recycleBin)
     {
         DataDirectory = dataDirectory;
         this.db = db;
         Drives = drives;
+        this.recycleBin = recycleBin;
         developed = new DevelopedFolders(db);
     }
 
@@ -71,7 +73,11 @@ public sealed class PhotoLibrary : IDisposable
 
     /// <summary>Opens (creating and migrating if needed) the library kept in <paramref name="dataDirectory"/>.</summary>
     /// <param name="drives">The PC's drives; tests pass a stand-in that declares temporary folders to be drives and memory cards.</param>
-    public static PhotoLibrary Open(string dataDirectory, IDrives? drives = null)
+    /// <param name="recycleBin">
+    /// Where <see cref="CleanUp"/> sends the files it removes. There is no default: the app passes the real Recycle Bin,
+    /// tests a stand-in that records what would be removed. Without one, Clean-up cannot be carried out.
+    /// </param>
+    public static PhotoLibrary Open(string dataDirectory, IDrives? drives = null, IRecycleBin? recycleBin = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         dataDirectory = Path.GetFullPath(dataDirectory);
@@ -80,7 +86,7 @@ public sealed class PhotoLibrary : IDisposable
         try
         {
             Migrator.Apply(connection);
-            return new PhotoLibrary(dataDirectory, connection, drives ?? new WindowsDrives());
+            return new PhotoLibrary(dataDirectory, connection, drives ?? new WindowsDrives(), recycleBin);
         }
         catch
         {
@@ -338,7 +344,7 @@ public sealed class PhotoLibrary : IDisposable
         var session = ListSessions().FirstOrDefault(s => s.Id == sessionId)
             ?? throw new KeyNotFoundException($"There is no Session {sessionId}.");
         var output = OutputFolder ?? throw new InvalidOperationException("No Output folder has been chosen.");
-        return new FinishPlanner(db, Drives, output).Plan(session);
+        return new FinishPlanner(db, Drives, developed, output).Plan(session);
     }
 
     /// <summary>
@@ -354,6 +360,18 @@ public sealed class PhotoLibrary : IDisposable
     /// <exception cref="IOException">A file could not be read or written, or one with a planned name has appeared since.</exception>
     public FinishResult Finish(FinishPlan plan, IProgress<FinishProgress>? progress = null, CancellationToken cancellationToken = default) =>
         new FinishCopier(db).Carry(plan, progress, cancellationToken);
+
+    /// <summary>
+    /// Clean-up, as the photographer agreed to it in the Finish summary: carries out the Clean-up part of
+    /// <paramref name="plan"/> exactly. The only operation that removes files (ADR 0001).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The library was opened without a Recycle Bin.</exception>
+    public CleanUpResult CleanUp(FinishPlan plan, IProgress<CleanUpProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var bin = recycleBin ?? throw new InvalidOperationException("This library was opened without a Recycle Bin: Clean-up cannot remove anything.");
+        var output = OutputFolder ?? throw new InvalidOperationException("No Output folder has been chosen.");
+        return new CleanUpRemover(db, bin, new CleanUpPlanner(db, Drives, developed, output)).Carry(plan, progress, cancellationToken);
+    }
 
     /// <summary>
     /// True when the Photo has a Copy in the Output folder that the library knows of, such as one Finish copied there.

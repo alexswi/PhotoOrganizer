@@ -42,8 +42,10 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   switches the Photo between whole and 100% (a click on the whole Photo goes to 100% there), drag to pan, and a
   navigator in the corner shows where the 100% view is. Both use the same spot.
 - In the Finish summary Enter copies the Kept Photos exactly as shown (with nothing new to copy it only records that
-  Finish was run), Esc stops a running copy, and otherwise goes back to where F10 was pressed. A smoke test of Finish
-  must use an Output folder and Sources in a temporary folder.
+  Finish was run). Once every Kept Photo is copied, Delete cleans up the Session as shown: its files go to the real
+  Recycle Bin. Esc stops a running copy or Clean-up, and otherwise goes back to where F10 was pressed. A smoke test of
+  Finish must use an Output folder and Sources in a temporary folder, and must never press Delete: the app always
+  sends to the real Recycle Bin.
 - The window opens on the monitor it was last on; the first time, on the widest one.
 
 ## Layout
@@ -57,7 +59,7 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
 - **`PhotoLibrary`** (`Core/PhotoLibrary.cs`) is the main seam: `Open(dataDirectory, drives)`, `Scan(folder)`,
   `RecheckSources(progress, ct)` (run on start and by the Scan button), `LastSourceCheck()`, `Totals()`,
   `ListSessions()`, `ListSources()`, `AddSource`/`RemoveSource`, `OutputFolder`/`SetOutputFolder`,
-  `IsSkipped`/`SetSkipped`, `OpenReview(sessionId)`, `SplitSession(sessionId, photoId)`, `PlanFinish`/`Finish`,
+  `IsSkipped`/`SetSkipped`, `OpenReview(sessionId)`, `SplitSession(sessionId, photoId)`, `PlanFinish`/`Finish`/`CleanUp`,
   `RenameSession(sessionId, name)`, `MergeWithSessionBelow(sessionId)`, `ListThumbnails(perSession)`, `LastMonitor`,
   `ListDevelopedFolders()`/`SetDevelopedFolder`, `IsInDevelopedFolder(path)`, `IsDeveloped(photoId)`. Screens and
   tests call the same operations.
@@ -90,9 +92,19 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   Output folder, those that cannot be reached, free space) and writes nothing; `PhotoLibrary.Finish(plan, progress, ct)`
   carries out exactly that plan. Files are written under a temporary name and then given their name without
   overwriting, and recorded as Copies in the Output folder (`IsCopiedToOutputFolder(photoId)`); a Finish that copied
-  everything it planned sets `FinishedAt(sessionId)`. Clean-up adds its own part to `FinishPlan` beside `Copy`. The
-  screen is `App/Finish/FinishScreen`.
+  everything it planned sets `FinishedAt(sessionId)`. Beside `Copy`, the plan's `CleanUp` part (`CleanUpPlan`) lists
+  per judged Photo the files Clean-up removes (`FileToRemove`, with Sidecars) and what each is compared with, the Copies
+  left alone and why (`LeftAloneReason`: Output folder, Developed folder, memory card, Developed Photo, outside the
+  Sources), those out of reach, and `WaitsForCopy` (Finish not run, or a Kept Photo not yet copied).
+  `CanBeAnswered` and `HasFilesToRemove` are its two questions. `PhotoLibrary.CleanUp(plan, progress, ct)` carries it
+  out: each file is compared byte for byte first (ADR 0002), sent to the `IRecycleBin` with its Sidecars, and its
+  `copies` row deleted at once. The screen is `App/Finish/FinishScreen`; after a copy it works the plan out again.
+- **`IRecycleBin`** (`Core/Finish/RecycleBin.cs`) is the one way a file is removed. The real one, `WindowsRecycleBin`,
+  lives in the app, which passes it to `PhotoLibrary.Open(dir, drives, recycleBin)`; without one, `CleanUp` throws.
+  Tests use `RecordingRecycleBin` through `TempLibrary.RecycleBin`, which records each file and moves it aside inside
+  the test's temporary tree.
 - **CR3 reading** is `Core/Cr3/Cr3Reader`.
 - **Schema changes** are numbered SQL files in `src/PhotoOrganizer.Core/Storage/Migrations`; see the README there.
 - **Test helpers** in `tests/PhotoOrganizer.Tests/Support`: `TempLibrary` (temporary folder tree plus temporary
-  database) and `SyntheticCr3` (writes small CR3 files with a given capture time, camera and orientation).
+  database, a `FakeDrives` and a `RecordingRecycleBin`) and `SyntheticCr3` (writes small CR3 files with a given
+  capture time, camera and orientation).

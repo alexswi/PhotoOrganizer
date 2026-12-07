@@ -5,8 +5,7 @@
              Focusable="True" FocusVisualStyle="{x:Null}">
     <!--
         The Finish summary (spec "Finish and Clean-up"), drawn from prototype/look-and-feel, Finish.dc.html: the plan of
-        one Session, then its questions side by side. The copy question is the left card; the right column is where the
-        Clean-up question goes (#15).
+        one Session, then its questions side by side: the copy on the left, Clean-up on the right.
     -->
     <Grid>
         <Grid.RowDefinitions>
@@ -53,8 +52,28 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- 2: Clean up this session: #15 -->
-                    <ContentControl x:Name="CleanUpColumn" Grid.Column="2" Focusable="False" />
+                    <!-- 2: Clean up this session. Cannot be answered until the copy has finished; can be left for another day. -->
+                    <Border x:Name="CleanUpColumn" Grid.Column="2" Style="{StaticResource Card}">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,28">
+                                <Border Width="40" Height="40" CornerRadius="20" BorderBrush="{StaticResource TextTertiary}" BorderThickness="2">
+                                    <TextBlock Text="2" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <TextBlock Text="Clean up this session" FontSize="30" FontWeight="SemiBold" Margin="16,0,0,0"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Text="asked separately, after the copy" FontSize="16" Foreground="{StaticResource TextTertiary}"
+                                           Margin="16,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <StackPanel x:Name="CleanUpLines" />
+                            <StackPanel Orientation="Horizontal" Margin="0,28,0,0">
+                                <Button x:Name="CleanUpButton" Height="56" Padding="28,0" FontSize="18" Click="OnCleanUpClick"
+                                        Style="{StaticResource CleanUpButton}" />
+                                <TextBlock x:Name="CleanUpNote" Foreground="{StaticResource TextTertiary}" Margin="24,0,0,0"
+                                           VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="520" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
                 </Grid>
 
                 <!-- Note under the cards: what happens to the Undecided Photos -->
