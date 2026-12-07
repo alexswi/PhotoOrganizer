@@ -82,7 +82,8 @@
                             <ColumnDefinition Width="190" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="200" />
-                            <ColumnDefinition Width="Auto" />
+                            <!-- Room for four 150-wide thumbnails, so every row lines up whatever it has. -->
+                            <ColumnDefinition Width="632" />
                         </Grid.ColumnDefinitions>
 
                         <StackPanel VerticalAlignment="Center">
@@ -169,7 +170,7 @@
 
                         <!-- Grid.Column="2": the Session's state (#16). -->
 
-                        <ItemsControl Grid.Column="3" ItemsSource="{Binding Thumbnails}" VerticalAlignment="Center" Focusable="False">
+                        <ItemsControl Grid.Column="3" ItemsSource="{Binding Thumbnails}" VerticalAlignment="Center" HorizontalAlignment="Left" Focusable="False">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <StackPanel Orientation="Horizontal" />

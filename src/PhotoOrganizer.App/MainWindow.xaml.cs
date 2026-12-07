@@ -274,6 +274,9 @@ public partial class MainWindow : Window
         }
         // While a name is typed, every key belongs to the name box (S, W and M are letters of a name).
         if (renaming != null) return;
+        // A held key acts once: a held M must not merge one Session after another, and the repeat of the Enter or Esc
+        // that closed the name box must not open a review or quit. (Up and Down are the list's own and still repeat.)
+        if (e.IsRepeat) return;
         if (Keyboard.Modifiers != ModifierKeys.None) return;
         switch (e.Key)
         {
