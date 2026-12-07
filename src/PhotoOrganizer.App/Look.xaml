@@ -125,6 +125,12 @@
         </Setter>
     </Style>
 
+    <!-- The Clean-up button: neutral, not a mark colour; disabled looks like the disabled copy button. -->
+    <Style x:Key="CleanUpButton" TargetType="Button" BasedOn="{StaticResource CopyButton}">
+        <Setter Property="Background" Value="{StaticResource Text}" />
+        <Setter Property="Foreground" Value="{StaticResource Ground}" />
+    </Style>
+
     <!-- A tick box: 24 square, amber when ticked. Its content (a label) is clickable too. -->
     <Style x:Key="Tick" TargetType="CheckBox">
         <Setter Property="Foreground" Value="{StaticResource Text}" />
