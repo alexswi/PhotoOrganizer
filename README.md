@@ -30,7 +30,8 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   Never press Scan on real drives in a test launch: tick or `--scan` a temporary folder.
 - In the Session list Enter opens the review of the selected Session, S scans the Sources again, W goes back to the
   drives and folders, and Esc quits (or cancels a running scan). In the review, F1/F2 (or Up/Down) step through the
-  Photos, F7/F8 (or Left/Right) jump between Sequences, X splits the Session at the current Photo (the review carries
+  Photos, F3 marks the current Photo Kept and F4 Rejected (both move on to the next Photo; a held key decides once),
+  F7/F8 (or Left/Right) jump between Sequences, X splits the Session at the current Photo (the review carries
   on in the new Session), and Esc goes back to the list.
 - The window opens on the monitor it was last on; the first time, on the widest one.
 
@@ -53,8 +54,11 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
 - **The photographer's changes to Sessions** go through `Core/Sessions/SessionEdits` (split; rename and merge belong
   there too). Each calls `MarkTouched`: a touched Session has `proposed_day` cleared, so the proposal never puts new
   Photos into it again; new Photos of that day get a Session of their own.
-- **The review** is `Core/Review`: `ReviewState` (the Session's Photos, Sequences and current Photo; every review key
-  is one call on it), `ImagePlan` (which images to load ahead and which to drop) and `PhotoImages` (reads an embedded
+- **The review** is `Core/Review`: `ReviewState` (the Session's Photos, Sequences, current Photo and decisions; every
+  review key is one call on it). Every decision goes through one private `Apply` path as a `DecisionAction` (the Photo
+  it was made on plus each `DecisionChange` with old and new `Decision`), which `IReviewStore` saves, with the next
+  position, before it is shown; plain moves save the position. `OpenReview` hands it a store that writes
+  `photos.state` and `sessions.review_photo_id` (a Photo id, so the review reopens where it was left), `ImagePlan` (which images to load ahead and which to drop) and `PhotoImages` (reads an embedded
   JPEG from whichever Copy can be read, or says why none can). The screen is `App/Review/ReviewScreen`, shown over
   the list by `MainWindow`; `App/Review/ReviewImages` decodes off the screen thread.
 - **CR3 reading** is `Core/Cr3/Cr3Reader`.
