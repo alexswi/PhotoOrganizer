@@ -29,8 +29,8 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   scans that folder on start and opens on the Session list, which is the quickest way to a list in a smoke test.
   Never press Scan on real drives in a test launch: tick or `--scan` a temporary folder.
 - In the Session list Enter opens the review of the selected Session, F2 renames it in place (Enter saves, Esc
-  cancels), M merges it with the Session below it, F10 opens its Finish summary, S scans the Sources again, W goes back to the
-  drives and folders, and Esc quits (or cancels a running scan). In the review, F1/F2 (or Up/Down) step through the
+  cancels), M merges it with the Session below it, F10 opens its Finish summary, S scans the Sources again, W goes
+  back to the drives and folders, and Esc quits (or cancels a running scan). In the review, F1/F2 (or Up/Down) step through the
   Photos, F3 marks the current Photo Kept and F4 Rejected (both move on to the next Photo; a held key decides once),
   F5 keeps the current Photo and rejects the rest of its Sequence (then goes to the next Sequence), F9 undoes the
   last of these, a whole F5 as one step (press again to walk back; the history lasts until the review is left or the Session is split),
