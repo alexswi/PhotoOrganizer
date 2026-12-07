@@ -208,4 +208,136 @@ public class ReviewStateTests
         Assert.Equal(8, Review(start: 99).CurrentPhoto.Id);
         Assert.Equal(1, Review(start: -3).CurrentPhoto.Id);
     }
+
+    [Fact]
+    public void Keep_marks_the_current_photo_kept_and_goes_to_the_next_photo()
+    {
+        var review = Review(start: 0);
+
+        review.Keep();
+
+        Assert.Equal(Decision.Kept, review.DecisionOf(0));
+        Assert.Equal(2, review.CurrentPhoto.Id);
+        Assert.Equal(Decision.Undecided, review.CurrentDecision);
+    }
+
+    [Fact]
+    public void Reject_marks_the_current_photo_rejected_and_goes_to_the_next_photo()
+    {
+        var review = Review(start: 1);
+
+        review.Reject();
+
+        Assert.Equal(Decision.Rejected, review.DecisionOf(1));
+        Assert.Equal(3, review.CurrentPhoto.Id);
+        Assert.Equal(+1, review.Direction);
+    }
+
+    [Fact]
+    public void The_other_key_changes_a_decision()
+    {
+        var review = Review(start: 0);
+        review.Reject();
+        review.PreviousPhoto();
+
+        review.Keep();
+
+        Assert.Equal(Decision.Kept, review.DecisionOf(0));
+    }
+
+    [Fact]
+    public void Deciding_on_the_last_photo_of_a_sequence_moves_into_the_next_sequence()
+    {
+        var review = Review(start: 2);
+
+        review.Keep();
+
+        Assert.Equal(4, review.CurrentPhoto.Id);
+        Assert.Equal(1, review.CurrentSequenceIndex);
+    }
+
+    [Fact]
+    public void Deciding_on_the_last_photo_of_the_session_stays_there()
+    {
+        var review = Review(start: 7);
+        var changes = CountChanges(review);
+
+        review.Reject();
+
+        Assert.Equal(8, review.CurrentPhoto.Id);
+        Assert.Equal(Decision.Rejected, review.CurrentDecision);
+        Assert.Equal(1, changes());
+    }
+
+    [Fact]
+    public void A_decision_is_announced_once()
+    {
+        var review = Review(start: 0);
+        var changes = CountChanges(review);
+
+        review.Keep();
+
+        Assert.Equal(1, changes());
+    }
+
+    [Fact]
+    public void Any_number_of_photos_of_one_sequence_can_be_kept()
+    {
+        var review = Review(start: 0);
+
+        review.Keep();
+        review.Keep();
+        review.Keep();
+
+        Assert.Equal(new[] { Decision.Kept, Decision.Kept, Decision.Kept, Decision.Undecided },
+            Enumerable.Range(0, 4).Select(review.DecisionOf));
+    }
+
+    [Fact]
+    public void The_counts_follow_every_decision()
+    {
+        var review = Review(start: 0);
+        Assert.Equal(new DecisionCounts(Kept: 0, Rejected: 0, Undecided: 8), review.Counts);
+
+        review.Keep();
+        review.Reject();
+        review.Reject();
+        review.PreviousPhoto();
+        review.Keep();
+
+        Assert.Equal(new DecisionCounts(Kept: 2, Rejected: 1, Undecided: 5), review.Counts);
+    }
+
+    [Fact]
+    public void Pressing_the_key_of_the_decision_a_photo_already_has_only_moves_on()
+    {
+        var review = Review(start: 0);
+        review.Keep();
+        review.PreviousPhoto();
+
+        review.Keep();
+
+        Assert.Equal(Decision.Kept, review.DecisionOf(0));
+        Assert.Equal(2, review.CurrentPhoto.Id);
+    }
+
+    [Fact]
+    public void The_review_opens_on_a_given_photo_and_on_its_decisions()
+    {
+        var review = new ReviewState(new SessionSummary(1, null, default, default, 0), ThreeSequences,
+            decisions: new Dictionary<long, Decision> { [4] = Decision.Rejected, [5] = Decision.Kept }, startPhoto: 5);
+
+        Assert.Equal(4, review.Current);
+        Assert.Equal(Decision.Kept, review.CurrentDecision);
+        Assert.Equal(Decision.Rejected, review.DecisionOf(3));
+        Assert.Equal(new DecisionCounts(Kept: 1, Rejected: 1, Undecided: 6), review.Counts);
+    }
+
+    [Fact]
+    public void A_start_photo_no_longer_in_the_session_opens_on_the_first_photo()
+    {
+        var review = new ReviewState(new SessionSummary(1, null, default, default, 0), ThreeSequences, startPhoto: 99);
+
+        Assert.Equal(0, review.Current);
+    }
 }

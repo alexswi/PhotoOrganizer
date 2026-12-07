@@ -1,0 +1,178 @@
+using PhotoOrganizer.Core.Review;
+using PhotoOrganizer.Tests.Support;
+
+namespace PhotoOrganizer.Tests.Library;
+
+/// <summary>Keeping and rejecting Photos through the library, and what is remembered of it between runs.</summary>
+public class DecisionsTests : IDisposable
+{
+    readonly TempLibrary t = new();
+
+    public void Dispose() => t.Dispose();
+
+    ReviewState OpenTheSession() => t.Library.OpenReview(t.Library.ListSessions().Single().Id);
+
+    static Dictionary<string, Decision> DecisionsByFile(ReviewState review) =>
+        review.Photos.Select((p, i) => (p, i)).ToDictionary(x => x.p.FileName ?? $"photo {x.p.Id}", x => review.DecisionOf(x.i));
+
+    [Fact]
+    public void Decisions_are_there_after_the_app_is_closed_and_opened_again()
+    {
+        t.Photo("a.CR3", "2025-08-12 09:00:00");
+        t.Photo("b.CR3", "2025-08-12 09:05:00");
+        t.Photo("c.CR3", "2025-08-12 09:10:00");
+        t.Library.Scan(t.PhotosRoot);
+        var review = OpenTheSession();
+        review.Keep();
+        review.Reject();
+
+        t.Reopen();
+
+        Assert.Equal(new Dictionary<string, Decision> { ["a.CR3"] = Decision.Kept, ["b.CR3"] = Decision.Rejected, ["c.CR3"] = Decision.Undecided },
+            DecisionsByFile(OpenTheSession()));
+    }
+
+    [Fact]
+    public void A_rejected_photo_found_again_on_a_memory_card_stays_rejected()
+    {
+        var original = t.Photo("pc/a.CR3", "2025-08-12 09:00:00");
+        t.Photo("pc/b.CR3", "2025-08-12 09:05:00");
+        t.Library.Scan(t.PhotosRoot);
+        OpenTheSession().Reject();
+        var card = t.PathOf("card/DCIM/a-again.CR3");
+        Directory.CreateDirectory(Path.GetDirectoryName(card)!);
+        File.Copy(original, card);
+
+        t.Library.Scan(t.PathOf("card"));
+        t.Reopen();
+
+        var review = OpenTheSession();
+        Assert.Equal(2, review.Photos.Count);
+        Assert.Equal(2, review.Photos[0].Copies.Count);
+        Assert.Equal(Decision.Rejected, review.DecisionOf(0));
+    }
+
+    [Fact]
+    public void A_decision_holds_for_every_copy_of_the_photo()
+    {
+        var first = t.Photo("pc/a.CR3", "2025-08-12 09:00:00");
+        var backup = t.PathOf("backup/renamed.CR3");
+        Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
+        File.Copy(first, backup);
+        t.Library.Scan(t.PhotosRoot);
+
+        OpenTheSession().Keep();
+        t.Reopen();
+
+        var review = OpenTheSession();
+        var photo = Assert.Single(review.Photos);
+        Assert.Equal(2, photo.Copies.Count);
+        Assert.Equal(Decision.Kept, review.DecisionOf(0));
+    }
+
+    [Fact]
+    public void A_decision_is_remembered_when_every_copy_is_gone_and_applies_again_when_one_comes_back()
+    {
+        var file = t.Photo("card/a.CR3", "2025-08-12 09:00:00");
+        t.Photo("card/b.CR3", "2025-08-12 09:05:00");
+        t.Library.Scan(t.PathOf("card"));
+        OpenTheSession().Reject();
+        var aside = t.PathOf("aside.bin");
+        File.Move(file, aside);
+
+        t.Reopen().RecheckSources();
+        var whileGone = OpenTheSession();
+        Assert.Empty(whileGone.Photos[0].Copies);
+        Assert.Equal(Decision.Rejected, whileGone.DecisionOf(0));
+
+        File.Move(aside, file);
+        t.Reopen().RecheckSources();
+        var back = OpenTheSession();
+        Assert.Equal("a.CR3", back.Photos[0].FileName);
+        Assert.Equal(Decision.Rejected, back.DecisionOf(0));
+    }
+
+    [Fact]
+    public void A_decision_changes_no_file_on_disk()
+    {
+        t.Photo("card/a.CR3", "2025-08-12 09:00:00");
+        t.Photo("card/b.CR3", "2025-08-12 09:05:00");
+        t.Library.Scan(t.PhotosRoot);
+        var before = FilesUnder(t.PhotosRoot);
+
+        var review = OpenTheSession();
+        review.Keep();
+        review.Reject();
+        review.PreviousPhoto();
+        review.Keep();
+
+        Assert.Equal(before, FilesUnder(t.PhotosRoot));
+    }
+
+    [Fact]
+    public void A_session_never_opened_starts_at_its_first_photo()
+    {
+        t.Photo("a.CR3", "2025-08-12 09:00:00");
+        t.Photo("b.CR3", "2025-08-12 09:05:00");
+        t.Library.Scan(t.PhotosRoot);
+
+        Assert.Equal("a.CR3", OpenTheSession().CurrentPhoto.FileName);
+    }
+
+    [Fact]
+    public void The_review_opens_on_the_photo_where_the_photographer_left_the_session()
+    {
+        t.Photo("b.CR3", "2025-08-12 09:00:00");
+        t.Photo("c.CR3", "2025-08-12 09:05:00");
+        t.Photo("d.CR3", "2025-08-12 09:10:00");
+        t.Library.Scan(t.PhotosRoot);
+        var review = OpenTheSession();
+        review.NextPhoto();
+        review.NextPhoto();
+        review.PreviousPhoto();
+        // A Photo taken earlier that day turns up, so every position after it moves by one.
+        t.Photo("a.CR3", "2025-08-12 08:00:00");
+        t.Library.Scan(t.PhotosRoot);
+
+        t.Reopen();
+
+        Assert.Equal("c.CR3", OpenTheSession().CurrentPhoto.FileName);
+    }
+
+    [Fact]
+    public void The_photo_after_a_decision_is_where_the_review_opens_next_time()
+    {
+        t.Photo("a.CR3", "2025-08-12 09:00:00");
+        t.Photo("b.CR3", "2025-08-12 09:05:00");
+        t.Library.Scan(t.PhotosRoot);
+        OpenTheSession().Keep();
+
+        t.Reopen();
+
+        Assert.Equal("b.CR3", OpenTheSession().CurrentPhoto.FileName);
+    }
+
+    [Fact]
+    public void Each_session_remembers_its_own_position()
+    {
+        t.Photo("a.CR3", "2025-08-12 09:00:00");
+        t.Photo("b.CR3", "2025-08-12 09:05:00");
+        t.Photo("x.CR3", "2025-08-13 09:00:00");
+        t.Photo("y.CR3", "2025-08-13 09:05:00");
+        t.Library.Scan(t.PhotosRoot);
+        var sessions = t.Library.ListSessions();
+        t.Library.OpenReview(sessions.Single(s => s.Date.Day == 12).Id).NextPhoto();
+
+        t.Reopen();
+
+        Assert.Equal("b.CR3", t.Library.OpenReview(sessions.Single(s => s.Date.Day == 12).Id).CurrentPhoto.FileName);
+        Assert.Equal("x.CR3", t.Library.OpenReview(sessions.Single(s => s.Date.Day == 13).Id).CurrentPhoto.FileName);
+    }
+
+    static List<string> FilesUnder(string folder) =>
+        Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+            .Select(f => new FileInfo(f))
+            .Select(f => $"{f.FullName}|{f.Length}|{f.LastWriteTimeUtc:O}|{f.Attributes}")
+            .Order(StringComparer.Ordinal)
+            .ToList();
+}
