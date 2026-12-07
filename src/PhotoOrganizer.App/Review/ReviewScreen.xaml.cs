@@ -54,9 +54,10 @@ public partial class ReviewScreen : UserControl
             Show();
         };
         PhotoArea.SizeChanged += (_, _) => Show();
-        // Also when a split replaces this screen with the review of the new Session.
-        Unloaded += (_, _) => images.Stop();
     }
+
+    /// <summary>Stops loading images, for good: the window calls it when a split replaces this screen.</summary>
+    public void StopImages() => images.Stop();
 
     void OnKey(object sender, KeyEventArgs e)
     {

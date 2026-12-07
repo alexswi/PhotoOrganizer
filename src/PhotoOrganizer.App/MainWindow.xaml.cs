@@ -299,7 +299,7 @@ public partial class MainWindow : Window
             ScreenOnTop.Visibility = Visibility.Collapsed;
             (SessionList.ItemContainerGenerator.ContainerFromItem(SessionList.SelectedItem) as ListBoxItem)?.Focus();
         };
-        review.SplitRequested += (_, photoId) => Split(session, photoId);
+        review.SplitRequested += (_, photoId) => Split(review, session, photoId);
         ScreenOnTop.Content = review;
         ScreenOnTop.Visibility = Visibility.Visible;
     }
@@ -308,9 +308,10 @@ public partial class MainWindow : Window
     /// The split key of the review: cuts the Session at the Photo shown, refreshes the list underneath (the new Session
     /// selected) and carries on reviewing the new Session, on that same Photo. On the first Photo nothing happens.
     /// </summary>
-    void Split(SessionSummary session, long photoId)
+    void Split(ReviewScreen review, SessionSummary session, long photoId)
     {
         if (library.SplitSession(session.Id, photoId) is not { } newSession) return;
+        review.StopImages();
         ShowSessions(select: newSession.Id);
         OpenReview(newSession);
     }
