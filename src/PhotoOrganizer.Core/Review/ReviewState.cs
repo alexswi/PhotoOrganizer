@@ -53,6 +53,12 @@ public sealed class ReviewState
     /// <summary>1 for the first Photo of its Sequence, as in "Photo 4 of 8".</summary>
     public int PositionInSequence => Current - CurrentSequence.Start + 1;
 
+    /// <summary>
+    /// The spot looked at closely and its zoom, the same for every Photo. It raises its own Changed. To keep it when a
+    /// new review state replaces this one, pass it on: <c>new ReviewState(...) { Loupe = old.Loupe }</c>.
+    /// </summary>
+    public Loupe Loupe { get; init; } = new();
+
     /// <summary>Raised after every call that changed what the screen shows.</summary>
     public event EventHandler? Changed;
 
