@@ -1,14 +1,16 @@
 <UserControl x:Class="PhotoOrganizer.App.Review.ReviewScreen"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:PhotoOrganizer.App.Review"
              Focusable="True" FocusVisualStyle="{x:Null}" IsTabStop="True"
              Background="{StaticResource Ground}" UseLayoutRounding="True">
     <!-- The review screen as drawn in the look-and-feel prototype (21:9): strip | whole photo, then the bottom bar.
-         The loupe pane (#7) and the progress line (#9) are not built yet. -->
+         The loupe pane (#7) is not built yet. The progress line of the Session runs along the bottom edge. -->
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="64" />
+            <RowDefinition Height="8" />
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="220" />
@@ -35,6 +37,10 @@
             <Image x:Name="WholePhoto" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
             <TextBlock x:Name="Note" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="900"
                        TextWrapping="Wrap" TextAlignment="Center" FontSize="17" Foreground="{StaticResource TextSecondary}" />
+            <!-- The decision on the current Photo -->
+            <Border x:Name="DecisionBadge" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="24" Padding="14,8" CornerRadius="6">
+                <TextBlock x:Name="DecisionText" FontSize="15" />
+            </Border>
         </Grid>
 
         <!-- Bottom bar -->
@@ -44,10 +50,14 @@
                     <TextBlock x:Name="SessionTitle" FontSize="15" FontWeight="SemiBold" Margin="0,0,20,0" VerticalAlignment="Center" />
                     <TextBlock x:Name="Position" Foreground="{StaticResource TextSecondary}" Margin="0,0,20,0" VerticalAlignment="Center" />
                     <TextBlock x:Name="FileName" FontFamily="{StaticResource Mono}" FontSize="13" Foreground="{StaticResource TextSecondary}" Margin="0,0,20,0" VerticalAlignment="Center" />
-                    <TextBlock x:Name="CaptureTime" FontFamily="{StaticResource Mono}" FontSize="13" Foreground="{StaticResource TextTertiary}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="CaptureTime" FontFamily="{StaticResource Mono}" FontSize="13" Foreground="{StaticResource TextTertiary}" Margin="0,0,20,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="Counts" Foreground="{StaticResource TextTertiary}" VerticalAlignment="Center" />
                 </StackPanel>
                 <StackPanel x:Name="KeyBar" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
             </DockPanel>
         </Border>
+
+        <!-- Progress line: the whole Session, Kept green, Rejected red, Undecided grey, current position white -->
+        <local:ProgressLine x:Name="Progress" Grid.Row="2" Grid.ColumnSpan="2" />
     </Grid>
 </UserControl>
