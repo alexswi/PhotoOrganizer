@@ -459,20 +459,9 @@ public partial class ReviewScreen : UserControl
 
     StackPanel AddKey(string action, params string[] keys)
     {
-        var entry = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        foreach (var key in keys)
-            entry.Children.Add(new Border
-            {
-                Style = (Style)FindResource("KeyCap"),
-                Child = new TextBlock { Text = key, Style = (Style)FindResource("KeyCapText") },
-            });
-        entry.Children.Add(new TextBlock
-        {
-            Text = action,
-            Margin = new Thickness(4, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Foreground = (Brush)FindResource("TextSecondary"),
-        });
+        var entry = Shown.KeyEntry(this, action, keys);
+        entry.Margin = new Thickness(16, 0, 0, 0);
+        entry.VerticalAlignment = VerticalAlignment.Center;
         KeyBar.Children.Add(entry);
         return entry;
     }

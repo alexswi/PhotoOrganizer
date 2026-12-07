@@ -560,20 +560,8 @@ public partial class MainWindow : Window
 
     void KeyBarEntry(string action, params string[] keys)
     {
-        var entry = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 22, 0) };
-        foreach (var key in keys)
-            entry.Children.Add(new Border
-            {
-                Style = (Style)FindResource("KeyCap"),
-                Child = new TextBlock { Text = key, Style = (Style)FindResource("KeyCapText") },
-            });
-        entry.Children.Add(new TextBlock
-        {
-            Text = action,
-            Margin = new Thickness(4, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Foreground = (System.Windows.Media.Brush)FindResource("TextSecondary"),
-        });
+        var entry = Shown.KeyEntry(this, action, keys);
+        entry.Margin = new Thickness(12, 0, 22, 0);
         KeyBar.Children.Add(entry);
     }
 }
