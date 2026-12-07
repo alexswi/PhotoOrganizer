@@ -152,4 +152,54 @@ public class SessionDetailTests : IDisposable
         Assert.Equal(t.Library.OpenReview(TheSession().Id).CurrentPhoto.Id, stopped.PhotoId);
         Assert.Equal(["1*: s1a", "2: s2a"], Shown(stopped));
     }
+
+    /// <summary>Each folder under "Where its files are": its path under the photos root, its Photos, and how many of them a folder above already holds.</summary>
+    string[] Folders(SessionDetail detail) =>
+        detail.Folders.Select(f => $"{Path.GetRelativePath(t.PhotosRoot, f.Path)}: {f.Photos}, {f.RepeatedAbove} repeated").ToArray();
+
+    [Fact]
+    public void The_pane_lists_each_folder_holding_copies_of_the_sessions_photos_with_a_count_most_photos_first()
+    {
+        t.Photo("card/100EOSR5/1.CR3", "2025-08-12 09:00:00", contentSeed: 1);
+        t.Photo("card/100EOSR5/2.CR3", "2025-08-12 09:01:00", contentSeed: 2);
+        t.Photo("card/100EOSR5/3.CR3", "2025-08-12 09:02:00", contentSeed: 3);
+        t.Photo("card/101EOSR5/4.CR3", "2025-08-12 09:03:00", contentSeed: 4);
+        t.Photo("other day/5.CR3", "2025-08-20 09:00:00", contentSeed: 5);
+        t.Library.Scan(t.PhotosRoot);
+
+        var detail = t.Library.DetailOf(t.Library.ListSessions().Single(s => s.Date == new DateOnly(2025, 8, 12)).Id);
+
+        Assert.Equal([@"card\100EOSR5: 3, 0 repeated", @"card\101EOSR5: 1, 0 repeated"], Folders(detail));
+    }
+
+    [Fact]
+    public void A_photo_in_several_folders_is_called_out_as_repeated_in_the_folders_below_the_first()
+    {
+        var one = t.Photo("card/100EOSR5/1.CR3", "2025-08-12 09:00:00", contentSeed: 1);
+        var two = t.Photo("card/100EOSR5/2.CR3", "2025-08-12 09:01:00", contentSeed: 2);
+        t.Photo("card/100EOSR5/3.CR3", "2025-08-12 09:02:00", contentSeed: 3);
+        Directory.CreateDirectory(t.PathOf("backup/Free Trail"));
+        File.Copy(one, t.PathOf("backup/Free Trail/trail-1.CR3"));
+        File.Copy(two, t.PathOf("backup/Free Trail/trail-2.CR3"));
+        File.Copy(two, t.PathOf("backup/Free Trail/trail-2 again.CR3"));   // twice in the same folder: still one Photo there
+        t.Photo("backup/Free Trail/4.CR3", "2025-08-12 09:03:00", contentSeed: 4);
+        t.Library.Scan(t.PhotosRoot);
+
+        Assert.Equal([@"backup\Free Trail: 3, 0 repeated", @"card\100EOSR5: 3, 2 repeated"], Folders(Detail()));
+    }
+
+    [Fact]
+    public void A_photo_whose_copies_are_all_gone_is_counted_apart()
+    {
+        t.Photo("card/1.CR3", "2025-08-12 09:00:00");
+        var gone = t.Photo("card/2.CR3", "2025-08-12 09:01:00");
+        t.Library.Scan(t.PathOf("card"));
+        File.Delete(gone);
+        t.Reopen().RecheckSources();
+
+        var detail = Detail();
+
+        Assert.Equal(["card: 1, 0 repeated"], Folders(detail));
+        Assert.Equal(1, detail.PhotosWithNoCopy);
+    }
 }
