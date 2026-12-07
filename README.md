@@ -45,8 +45,13 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
 - **`PhotoLibrary`** (`Core/PhotoLibrary.cs`) is the main seam: `Open(dataDirectory, drives)`, `Scan(folder)`,
   `RecheckSources(progress, ct)` (run on start and by the Scan button), `LastSourceCheck()`, `Totals()`,
   `ListSessions()`, `ListSources()`, `AddSource`/`RemoveSource`, `OutputFolder`/`SetOutputFolder`,
-  `IsSkipped`/`SetSkipped`, `OpenReview(sessionId)`, `SplitSession(sessionId, photoId)`, `LastMonitor`. Screens and
+  `IsSkipped`/`SetSkipped`, `OpenReview(sessionId)`, `SplitSession(sessionId, photoId)`, `LastMonitor`,
+  `ListDevelopedFolders()`/`SetDevelopedFolder`, `IsInDevelopedFolder(path)`, `IsDeveloped(photoId)`. Screens and
   tests call the same operations.
+- **Developed** (`Core/Developed/DevelopedFolders.cs`) is worked out from the Copies when asked, never stored on the
+  Photo. In SQL on the library's connection, `in_developed_folder(path)` and the temporary view
+  `developed_photos(photo_id)` give the same answer; anything offered for review or counted for a Session adds
+  `p.id NOT IN (SELECT photo_id FROM developed_photos)`.
 - **`IDrives`** (`Core/Scanning/Drives.cs`) is the one stand-in for the PC's drives ("is this a memory card", drive
   list, free space); tests use `FakeDrives` through `TempLibrary.Drive("card", memoryCard: true)`.
 - **Pure logic** sits in `Core/Grouping` (Sessions, Sequences, `SessionSplit`) and is tested directly.

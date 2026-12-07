@@ -106,18 +106,21 @@ public partial class FirstRunView : UserControl
     }
 
     /// <summary>
-    /// One row per drive, each followed by the folders chosen inside it. A Source on a drive that is not connected
-    /// (a card not in the reader) is listed under that drive, so it can still be unticked.
+    /// One row per drive, each followed by the folders chosen inside it and the Developed folders in it. A Source on a
+    /// drive that is not connected (a card not in the reader) is listed under that drive, so it can still be unticked;
+    /// a Developed folder is listed whether ticked or not, so it can always be unmarked.
     /// </summary>
     List<PlaceRow> PlaceRows(PhotoLibrary library)
     {
         var drives = library.Drives;
         var sources = library.ListSources();
         var chosen = sources.Select(s => s.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var developed = library.ListDevelopedFolders().ToHashSet(StringComparer.OrdinalIgnoreCase);
         var listed = drives.List();
         var roots = listed.Select(d => d.Root)
             .Concat(sources.Select(s => drives.RootOf(s.Path)))
             .Concat(unticked.Select(drives.RootOf))
+            .Concat(developed.Select(drives.RootOf))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
@@ -134,12 +137,16 @@ public partial class FirstRunView : UserControl
                     _ => WithFree("data drive", drive.FreeBytes),
                 };
             rows.Add(new PlaceRow(root, DriveName(root), note, depth: 0, chosen.Contains(root), OnTick));
-            foreach (var folder in chosen.Concat(unticked)
+            foreach (var folder in chosen.Concat(unticked).Concat(developed)
                          .Where(p => !string.Equals(p, root, StringComparison.OrdinalIgnoreCase)
                              && string.Equals(drives.RootOf(p), root, StringComparison.OrdinalIgnoreCase))
                          .Distinct(StringComparer.OrdinalIgnoreCase)
                          .Order(StringComparer.OrdinalIgnoreCase))
-                rows.Add(new PlaceRow(folder, folder, "", depth: 1, chosen.Contains(folder), OnTick));
+                rows.Add(new PlaceRow(folder, folder, "", depth: 1, chosen.Contains(folder), OnTick)
+                {
+                    Developed = developed.Contains(folder),
+                    DevelopedChanged = row => library.SetDevelopedFolder(row.Path, row.Developed),
+                });
         }
         return rows;
     }
@@ -213,7 +220,10 @@ public partial class FirstRunView : UserControl
             : string.Create(CultureInfo.InvariantCulture, $"{bytes / (1024d * 1024):N0} MB");
     }
 
-    /// <summary>A row of "Where to look". Ticking it makes its path a Source; unticking stops scanning it.</summary>
+    /// <summary>
+    /// A row of "Where to look". Ticking it makes its path a Source; unticking stops scanning it. A folder row (not a
+    /// drive) can also be marked as a Developed folder.
+    /// </summary>
     public sealed class PlaceRow(string path, string pathText, string note, int depth, bool chosen, Action<PlaceRow> changed)
     {
         public string Path { get; } = path;
@@ -221,6 +231,25 @@ public partial class FirstRunView : UserControl
         public string Note { get; } = note;
         public int Depth { get; } = depth;
         public Thickness Indent => new(24 + 44 * Depth, 0, 24, 0);
+
+        /// <summary>Called when the photographer marks or unmarks the folder. Only folder rows have one.</summary>
+        public Action<PlaceRow>? DevelopedChanged { get; init; }
+
+        public Visibility DevelopedToggleVisibility => DevelopedChanged == null ? Visibility.Collapsed : Visibility.Visible;
+
+        bool developed;
+
+        /// <summary>True when the folder is marked as a Developed folder.</summary>
+        public bool Developed
+        {
+            get => developed;
+            set
+            {
+                if (developed == value) return;
+                developed = value;
+                DevelopedChanged?.Invoke(this);
+            }
+        }
 
         public bool Chosen
         {

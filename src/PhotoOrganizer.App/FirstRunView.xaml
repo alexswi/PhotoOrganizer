@@ -2,6 +2,52 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Background="{StaticResource Ground}" Foreground="{StaticResource Text}" FontSize="17">
+    <UserControl.Resources>
+        <!-- A folder row's Developed-folder mark: an outline button when off, amber when on (FirstRun.dc.html, aria-pressed). -->
+        <Style x:Key="DevelopedToggle" TargetType="ToggleButton">
+            <Setter Property="Height" Value="44" />
+            <Setter Property="Padding" Value="16,0" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Content" Value="Mark as developed" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Box" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}"
+                                BorderBrush="{StaticResource KeyCapBorder}" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="#303236" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="{StaticResource Amber}" />
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Amber}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Text}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Box" Property="Opacity" Value="0.35" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Content" Value="Developed folder" />
+                    <Setter Property="Foreground" Value="{StaticResource Ground}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
     <!--
         The first run (spec "Screens"): choose the Output folder, then where to look; Scan names how many drives are
         ticked, and the scan's progress takes the button's place. The same screen is reached again from the Session list
@@ -95,7 +141,6 @@
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
-                                                <!-- Room for a per-folder control, such as marking a Developed folder (#5) -->
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <CheckBox Style="{StaticResource Tick}" IsChecked="{Binding Chosen}" VerticalAlignment="Center">
@@ -106,6 +151,9 @@
                                                                VerticalAlignment="Center" Margin="16,0,0,0" />
                                                 </StackPanel>
                                             </CheckBox>
+                                            <ToggleButton Grid.Column="1" Style="{StaticResource DevelopedToggle}" Margin="20,0,0,0"
+                                                          IsChecked="{Binding Developed}" Visibility="{Binding DevelopedToggleVisibility}"
+                                                          AutomationProperties.Name="{Binding PathText, StringFormat=Developed folder: {0}}" />
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
@@ -119,6 +167,8 @@
                                            Foreground="{StaticResource TextTertiary}" VerticalAlignment="Center" Margin="20,0,0,0" />
                             </StackPanel>
                         </Border>
+                        <TextBlock Text="Photos in a developed folder are never offered for review and never cleaned up." FontSize="15"
+                                   Foreground="{StaticResource TextTertiary}" TextWrapping="Wrap" Margin="0,8,0,16" />
                     </StackPanel>
                 </Border>
             </Grid>
