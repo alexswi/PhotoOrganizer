@@ -128,7 +128,7 @@ public partial class MainWindow : Window
     void ShowFirstRunKeys()
     {
         bool canGoBack = library.OutputFolder != null && !library.IsEmpty;
-        SetKeyBar(("Next choice", ["Tab"]), ("Tick or untick", ["Space"]), ("Scan", ["Enter"]),
+        SetKeyBar(("Next choice", ["Tab"]), ("Tick, untick or mark developed", ["Space"]), ("Scan", ["Enter"]),
             (canGoBack ? "Back to the sessions" : "Quit", ["Esc"]));
     }
 
