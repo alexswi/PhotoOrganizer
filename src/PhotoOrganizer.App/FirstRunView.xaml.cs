@@ -78,8 +78,8 @@ public partial class FirstRunView : UserControl
         var output = library.OutputFolder;
         OutputFolderText.Text = output ?? "Choose a folder";
         OutputFolderText.Foreground = (System.Windows.Media.Brush)FindResource(output == null ? "TextTertiary" : "Text");
-        // The Output folder is chosen once; it is shown, not changed, on later visits.
-        BrowseButton.Visibility = output == null ? Visibility.Visible : Visibility.Collapsed;
+        // The Output folder is chosen once: it can be changed until the first scan, and is only shown after that.
+        BrowseButton.Visibility = output == null || library.LastSourceCheck() == null ? Visibility.Visible : Visibility.Collapsed;
         FreeSpaceText.Text = output == null ? ""
             : library.Drives.FreeBytesAt(output) is { } free ? $"{Size(free)} free on {DriveName(library.Drives.RootOf(output))}" : "";
 

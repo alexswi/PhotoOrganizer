@@ -34,8 +34,8 @@ public partial class MainWindow : Window
 
     async Task StartAsync()
     {
-        // With no Output folder yet, the first run: nothing is read from the disks until Scan is pressed.
-        if (library.OutputFolder == null)
+        // With no Output folder or no Source yet, the first run: nothing is read from the disks until Scan is pressed.
+        if (library.OutputFolder == null || library.IsEmpty)
         {
             ShowFirstRun();
             return;

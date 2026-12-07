@@ -27,6 +27,8 @@ sealed class Scanner(SqliteConnection db, SkipRules skipRules, string? outputFol
     readonly System.Diagnostics.Stopwatch sinceReport = System.Diagnostics.Stopwatch.StartNew();
     int filesFound;
     string folderBeingRead = "";
+    /// <summary>Set when the current walk met a folder it could not list.</summary>
+    bool folderUnreadable;
 
     /// <summary>Walks one folder and records what it holds. Copies that are gone are not looked for.</summary>
     public ScanResult Scan(string root, CancellationToken cancellationToken)
@@ -57,6 +59,7 @@ sealed class Scanner(SqliteConnection db, SkipRules skipRules, string? outputFol
         var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var unreadable = new List<UnreadableFile>();
         bool completed = true;
+        folderUnreadable = false;
         foreach (var path in Cr3Files(root, otherSources, cancellationToken))
         {
             if (cancellationToken.IsCancellationRequested) { completed = false; break; }
@@ -69,7 +72,7 @@ sealed class Scanner(SqliteConnection db, SkipRules skipRules, string? outputFol
                 if (photoIsNew) newPhotoCount++;
             }
         }
-        if (cancellationToken.IsCancellationRequested) completed = false;
+        if (cancellationToken.IsCancellationRequested || folderUnreadable) completed = false;
         return new WalkResult(present, newCopies, newPhotoCount, unreadable, completed);
     }
 
@@ -133,6 +136,14 @@ sealed class Scanner(SqliteConnection db, SkipRules skipRules, string? outputFol
             ("$path", path), ("$size", file.Length), ("$modified", modified));
         if (known != null) return null;
 
+        // An online-only file (OneDrive and the like) would be downloaded just to be read: it is left out instead.
+        const FileAttributes RecallOnDataAccess = (FileAttributes)0x400000;
+        if ((file.Attributes & (FileAttributes.Offline | RecallOnDataAccess)) != 0)
+        {
+            unreadable.Add(new UnreadableFile(path, "Online-only file; not downloaded to be read."));
+            return null;
+        }
+
         Cr3Metadata cr3;
         ContentFingerprint fingerprint;
         try
@@ -159,7 +170,8 @@ sealed class Scanner(SqliteConnection db, SkipRules skipRules, string? outputFol
     /// The CR3 files under <paramref name="root"/>, folder by folder; progress is told each folder as it is read.
     /// Folders the skip rules name, and <paramref name="otherSources"/>, are passed over; hidden and system folders
     /// are walked otherwise, so turning a skip off really scans that folder. Folders that cannot be opened are passed
-    /// over. Links (junctions, symbolic links) are not followed, so no folder is walked twice and no walk loops.
+    /// over. Links (junctions, symbolic links) are not followed, so no folder is walked twice and no walk loops;
+    /// a OneDrive folder is a reparse point too but not a link, so it is walked.
     /// </summary>
     IEnumerable<string> Cr3Files(string root, IReadOnlyCollection<string> otherSources, CancellationToken cancellationToken)
     {
@@ -167,7 +179,7 @@ sealed class Scanner(SqliteConnection db, SkipRules skipRules, string? outputFol
         {
             IgnoreInaccessible = true,
             MatchCasing = MatchCasing.CaseInsensitive,
-            AttributesToSkip = FileAttributes.ReparsePoint,
+            AttributesToSkip = 0,
         };
         var folders = new Stack<string>();
         folders.Push(root);
@@ -180,11 +192,17 @@ sealed class Scanner(SqliteConnection db, SkipRules skipRules, string? outputFol
             try
             {
                 files = Directory.EnumerateFiles(folder, "*.cr3", options).Order(StringComparer.OrdinalIgnoreCase).ToList();
-                subfolders = Directory.EnumerateDirectories(folder, "*", options).Order(StringComparer.OrdinalIgnoreCase).Reverse().ToList();
+                subfolders = new DirectoryInfo(folder).EnumerateDirectories("*", options)
+                    .Where(d => !d.Attributes.HasFlag(FileAttributes.ReparsePoint) || d.LinkTarget == null)
+                    .Select(d => d.FullName)
+                    .Order(StringComparer.OrdinalIgnoreCase).Reverse().ToList();
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                continue;   // vanished or locked since its parent was listed
+                // Vanished or locked since its parent was listed: what it holds was not seen, so no Copy may be
+                // dropped as gone after this walk.
+                folderUnreadable = true;
+                continue;
             }
             foreach (var file in files)
                 if (string.Equals(Path.GetExtension(file), ".cr3", StringComparison.OrdinalIgnoreCase))   // "*.cr3" also matches "x.cr3x" on Windows
