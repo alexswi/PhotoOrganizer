@@ -23,7 +23,7 @@ public partial class SessionDetailPane : UserControl
     const int ColumnsHere = 3, ColumnsBeside = 2;
 
     /// <summary>Rows of tiles at most; a longer Sequence shows the part nearest the stop, and how many more it has.</summary>
-    const int MaxRows = 4;
+    const int MaxRows = 2;
 
     public SessionDetailPane() => InitializeComponent();
 
@@ -39,7 +39,7 @@ public partial class SessionDetailPane : UserControl
         NameLine.Foreground = Brush(session.Name == null ? "TextTertiary" : "Text");
         NameLine.FontWeight = session.Name == null ? FontWeights.Medium : FontWeights.SemiBold;
         BecomesLine.Visibility = detail.Becomes == null ? Visibility.Collapsed : Visibility.Visible;
-        BecomesPath.Text = detail.Becomes ?? "";
+        BecomesPath.Text = PathText(detail.Becomes ?? "", 60);
 
         Totals.Children.Clear();
         AddTotal(session.PhotoCount, session.PhotoCount == 1 ? "photo" : "photos", null);
@@ -105,7 +105,8 @@ public partial class SessionDetailPane : UserControl
             sequence.Photos.Count == 1 ? "1 photo" : string.Format(English, "{0:N0} photos", sequence.Photos.Count));
         if (sequence.HoldsStop) label += " · you are here";
 
-        var tiles = new WrapPanel { Width = columns * (TileWidth + TileGap), HorizontalAlignment = HorizontalAlignment.Left };
+        // Only as wide as the tiles it has, so the groups take as little room as they can.
+        var tiles = new WrapPanel { Width = Math.Min(columns, shown.Count) * (TileWidth + TileGap), HorizontalAlignment = HorizontalAlignment.Left };
         foreach (var photo in shown)
         {
             var slot = new ThumbnailSlot(photo.Photo);
@@ -193,13 +194,17 @@ public partial class SessionDetailPane : UserControl
             {
                 new TextBlock
                 {
-                    Text = path, Width = 420, Margin = new Thickness(0, 0, 24, 0), TextTrimming = TextTrimming.CharacterEllipsis,
+                    Text = PathText(path, 52), Width = 420, Margin = new Thickness(0, 0, 24, 0), TextTrimming = TextTrimming.CharacterEllipsis,
                     FontFamily = (FontFamily)FindResource("Mono"), FontSize = 13, VerticalAlignment = VerticalAlignment.Center,
                     Foreground = Brush(dim ? "TextTertiary" : "Text"), ToolTip = path.Length > 0 ? path : null,
                 },
                 new TextBlock { Text = note, Foreground = Brush(dim ? "TextTertiary" : "TextSecondary"), VerticalAlignment = VerticalAlignment.Center },
             },
         };
+
+    /// <summary>A path that fits in about <paramref name="characters"/> monospaced characters: a long one loses its start, as its end names the folder.</summary>
+    static string PathText(string path, int characters) =>
+        path.Length <= characters ? path : "…" + path[^(characters - 1)..];
 
     Brush Brush(string key) => (Brush)FindResource(key);
 }
