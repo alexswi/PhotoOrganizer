@@ -379,7 +379,7 @@ public sealed class PhotoLibrary : IDisposable
         var session = ListSessions().FirstOrDefault(s => s.Id == sessionId)
             ?? throw new KeyNotFoundException($"There is no Session {sessionId}.");
         var output = OutputFolder ?? throw new InvalidOperationException("No Output folder has been chosen.");
-        return new FinishPlanner(db, Drives, developed, output).Plan(session);
+        return new FinishPlanner(FinishContextFor(output)).Plan(session);
     }
 
     /// <summary>
@@ -405,8 +405,10 @@ public sealed class PhotoLibrary : IDisposable
     {
         var bin = recycleBin ?? throw new InvalidOperationException("This library was opened without a Recycle Bin: Clean-up cannot remove anything.");
         var output = OutputFolder ?? throw new InvalidOperationException("No Output folder has been chosen.");
-        return new CleanUpRemover(db, bin, new CleanUpPlanner(db, Drives, developed, output)).Carry(plan, progress, cancellationToken);
+        return new CleanUpRemover(db, bin, new CleanUpProtection(FinishContextFor(output))).Carry(plan, progress, cancellationToken);
     }
+
+    FinishContext FinishContextFor(string outputFolder) => new(db, Drives, developed, outputFolder);
 
     /// <summary>
     /// True when the Photo has a Copy in the Output folder that the library knows of, such as one Finish copied there.
@@ -452,7 +454,7 @@ public sealed class PhotoLibrary : IDisposable
         var judged = output != null && sessions.Any(s => s.Finished && s.Counts.Undecided == 0)
             ? JudgedCopiesOfFinishedSessions()
             : Enumerable.Empty<(long PhotoId, Decision Decision, string? Path)>().ToLookup(_ => 0L);
-        var cleanUp = output != null ? new CleanUpPlanner(db, Drives, developed, output) : null;
+        var cleanUp = output != null ? new CleanUpPlanner(FinishContextFor(output)) : null;
         return sessions.ToDictionary(s => s.Id, s => SessionStateRule.Of(s.Counts, s.Finished && output != null,
             everyKeptPhotoCopied: () => judged[s.Id].Where(c => c.Decision == Decision.Kept).GroupBy(c => c.PhotoId)
                 .All(photo => photo.Any(c => c.Path != null && Folders.Contains(output!, c.Path))),
@@ -566,7 +568,7 @@ public sealed class PhotoLibrary : IDisposable
     /// <summary>The innermost Source folder holding <paramref name="path"/>, or null.</summary>
     static string? SourceOf(string path, List<string> sources) =>
         sources
-            .Where(s => path.StartsWith(Path.EndsInDirectorySeparator(s) ? s : s + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            .Where(s => Folders.Contains(s, path))
             .MaxBy(s => s.Length);
 
     /// <summary>The device name of the monitor the window was last on, or null before the window was first placed.</summary>
