@@ -1,0 +1,92 @@
+using Microsoft.Data.Sqlite;
+using PhotoOrganizer.Core.Scanning;
+using PhotoOrganizer.Core.Storage;
+
+namespace PhotoOrganizer.Core;
+
+/// <summary>A Session as the Session list shows it. <see cref="Date"/> is the day of its first Photo.</summary>
+public sealed record SessionSummary(long Id, string? Name, DateTime FirstCapture, DateTime LastCapture, int PhotoCount)
+{
+    public DateOnly Date => DateOnly.FromDateTime(FirstCapture);
+}
+
+/// <summary>A drive or folder the photographer lets the app scan.</summary>
+public sealed record Source(long Id, string Path);
+
+/// <summary>A file with a CR3 extension the scan could not read, and why. It is not recorded as a Photo.</summary>
+public sealed record UnreadableFile(string Path, string Reason);
+
+/// <summary>What one scan did.</summary>
+public sealed record ScanResult(int FilesFound, int NewCopies, int NewPhotos, IReadOnlyList<UnreadableFile> Unreadable);
+
+/// <summary>
+/// The library below the screens: every operation the screens call, over one SQLite database.
+/// This is the main test seam: tests open a library on a temporary data directory, scan temporary folders,
+/// and check what is listed.
+/// </summary>
+/// <remarks>
+/// The data directory is always passed in. Deciding where it is (the user's %LOCALAPPDATA%\PhotoOrganizer,
+/// or an override) is the app's job at start-up, so no test can reach the real library.
+/// Not thread-safe: one caller at a time.
+/// </remarks>
+public sealed class PhotoLibrary : IDisposable
+{
+    public const string DatabaseFileName = "library.db";
+
+    readonly SqliteConnection db;
+
+    PhotoLibrary(string dataDirectory, SqliteConnection db)
+    {
+        DataDirectory = dataDirectory;
+        this.db = db;
+    }
+
+    /// <summary>The folder holding the database. Created if missing.</summary>
+    public string DataDirectory { get; }
+
+    /// <summary>Opens (creating and migrating if needed) the library kept in <paramref name="dataDirectory"/>.</summary>
+    public static PhotoLibrary Open(string dataDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+        dataDirectory = Path.GetFullPath(dataDirectory);
+        Directory.CreateDirectory(dataDirectory);
+        var connection = Db.Open(Path.Combine(dataDirectory, DatabaseFileName));
+        try
+        {
+            Migrator.Apply(connection);
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+        return new PhotoLibrary(dataDirectory, connection);
+    }
+
+    /// <summary>True until the first Source is added.</summary>
+    public bool IsEmpty => Convert.ToInt64(db.Scalar(null, "SELECT COUNT(*) FROM sources")) == 0;
+
+    /// <summary>
+    /// Remembers <paramref name="folder"/> as a Source, records every CR3 file in it and its subfolders as a Copy of its Photo,
+    /// and proposes Sessions for the new Photos. Files are only read; nothing is written into the folder.
+    /// Scanning the same folder again changes nothing unless files changed.
+    /// </summary>
+    public ScanResult Scan(string folder, CancellationToken cancellationToken = default) =>
+        new Scanner(db).Scan(folder, cancellationToken);
+
+    /// <summary>The Sessions, newest first.</summary>
+    public IReadOnlyList<SessionSummary> ListSessions() => db.Query(null, """
+        SELECT s.id, s.name, MIN(p.capture_time), MAX(p.capture_time), COUNT(*)
+        FROM sessions s JOIN photos p ON p.session_id = s.id
+        GROUP BY s.id
+        ORDER BY MIN(p.capture_time) DESC, s.id DESC
+        """,
+        r => new SessionSummary(r.GetInt64(0), r.IsDBNull(1) ? null : r.GetString(1),
+            Db.CaptureTimeFromDb(r.GetString(2)), Db.CaptureTimeFromDb(r.GetString(3)), r.GetInt32(4)));
+
+    /// <summary>The Sources, in the order they were added.</summary>
+    public IReadOnlyList<Source> ListSources() =>
+        db.Query(null, "SELECT id, path FROM sources ORDER BY id", r => new Source(r.GetInt64(0), r.GetString(1)));
+
+    public void Dispose() => db.Dispose();
+}
