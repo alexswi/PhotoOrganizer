@@ -42,6 +42,12 @@ public partial class ReviewScreen : UserControl
     /// </summary>
     public event EventHandler<long>? SplitRequested;
 
+    /// <summary>
+    /// Raised by F10. The window shows the Finish summary of this Session over the review, and comes back to this same
+    /// screen if nothing was copied (a copy can lock Photos, so after one a fresh review is opened).
+    /// </summary>
+    public event EventHandler? FinishRequested;
+
     /// <summary>The spot and zoom of this review's loupe.</summary>
     public Loupe Loupe => review.Loupe;
 
@@ -62,6 +68,7 @@ public partial class ReviewScreen : UserControl
         AddKey("Sequence", "F7", "F8");
         AddKey("Undo", "F9");
         AddKey("Split here", "X");
+        AddKey("Finish", "F10");
         AddKey("Sessions", "Esc");
 
         review.Changed += (_, _) => Show();
@@ -106,7 +113,14 @@ public partial class ReviewScreen : UserControl
 
     void OnKey(object sender, KeyEventArgs e)
     {
-        // Alt combinations (Alt+F4) are left to Windows; F10 also arrives as Key.System and is for #10's Finish.
+        // F10 arrives as Key.System; handled here so Windows does not enter menu mode. Other Alt combinations (Alt+F4)
+        // are left to Windows.
+        if (e.Key == Key.System && e.SystemKey == Key.F10 && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            FinishRequested?.Invoke(this, EventArgs.Empty);
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.System) return;
         switch (e.Key)
         {
