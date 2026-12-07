@@ -140,4 +140,37 @@ public class DevelopedFoldersTests : IDisposable
         Assert.Equal(new LibraryTotals(Photos: 1, Sessions: 1, Files: 3, DuplicatesHidden: 1), t.Library.Totals());
         Assert.Throws<KeyNotFoundException>(() => t.Library.OpenReview(allDeveloped));
     }
+
+    [Fact]
+    public void Splitting_on_the_first_photo_offered_does_nothing_when_a_developed_photo_was_taken_earlier()
+    {
+        t.Photo("disk/Processed/IMG_0001.CR3", "2025-08-12 08:00:00");
+        t.Photo("disk/Card/IMG_0002.CR3", "2025-08-12 09:00:00");
+        t.Photo("disk/Card/IMG_0003.CR3", "2025-08-12 19:00:00");
+        t.Library.SetDevelopedFolder(t.PathOf("disk/Processed"), true);
+        t.Library.Scan(t.PathOf("disk"));
+        var day = t.Library.ListSessions().Single();
+        var firstOffered = t.Library.OpenReview(day.Id).Photos[0].Id;
+
+        Assert.Null(t.Library.SplitSession(day.Id, firstOffered));
+
+        Assert.Equal(new[] { Row(2025, 8, 12, 2) }, ListedSessions());
+    }
+
+    [Fact]
+    public void A_split_cuts_developed_photos_by_capture_time_like_the_others()
+    {
+        t.Photo("disk/Card/IMG_0001.CR3", "2025-08-12 09:00:00");
+        t.Photo("disk/Processed/IMG_0002.CR3", "2025-08-12 18:00:00");
+        t.Photo("disk/Card/IMG_0003.CR3", "2025-08-12 19:00:00");
+        t.Library.SetDevelopedFolder(t.PathOf("disk/Processed"), true);
+        t.Library.Scan(t.PathOf("disk"));
+        var day = t.Library.ListSessions().Single();
+
+        t.Library.SplitSession(day.Id, t.Library.OpenReview(day.Id).Photos[1].Id);
+        t.Library.SetDevelopedFolder(t.PathOf("disk/Processed"), false);
+
+        // Newest first: the evening Photo alone, then the morning one with the Developed Photo taken before the cut.
+        Assert.Equal(new[] { 1, 2 }, t.Library.ListSessions().Select(s => s.PhotoCount).ToArray());
+    }
 }
