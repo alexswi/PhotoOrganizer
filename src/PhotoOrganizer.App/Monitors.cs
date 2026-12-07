@@ -10,13 +10,14 @@ static class Monitors
 {
     /// <summary>
     /// Fills the monitor named <paramref name="lastMonitor"/> if it is still there, else the widest one
-    /// (see <see cref="MonitorChoice"/>).
+    /// (see <see cref="MonitorChoice"/>). Returns the device name of the monitor filled, or null if there is none.
     /// </summary>
-    public static void Fill(Window window, string? lastMonitor)
+    public static string? Fill(Window window, string? lastMonitor)
     {
         var hwnd = new WindowInteropHelper(window).EnsureHandle();
-        if (MonitorChoice.Choose(All(), lastMonitor) is not { } monitor) return;
+        if (MonitorChoice.Choose(All(), lastMonitor) is not { } monitor) return null;
         SetWindowPos(hwnd, IntPtr.Zero, monitor.Left, monitor.Top, monitor.Width, monitor.Height, SwpNoZOrder);
+        return monitor.DeviceName;
     }
 
     /// <summary>The device name of the monitor the window is on now, or null if Windows cannot say.</summary>

@@ -30,7 +30,8 @@ public partial class MainWindow : Window
     {
         this.library = library;
         InitializeComponent();
-        SourceInitialized += (_, _) => Monitors.Fill(this, library.LastMonitor);
+        SourceInitialized += (_, _) => filledMonitor = Monitors.Fill(this, library.LastMonitor);
+        LocationChanged += (_, _) => FollowMonitor();
         Closing += (_, _) => RememberMonitor();
         Loaded += async (_, _) =>
         {
@@ -276,6 +277,24 @@ public partial class MainWindow : Window
 
     static string Count(int n, string one, string many) =>
         n == 1 ? $"1 {one}" : string.Create(CultureInfo.InvariantCulture, $"{n:N0} {many}");
+
+    /// <summary>The device name of the monitor the window was last made to fill, or null before the first fill.</summary>
+    string? filledMonitor;
+
+    /// <summary>
+    /// The window has no title bar, so the photographer moves it with Win+Shift+Left or Right. When that lands it on
+    /// another monitor, it fills that monitor at once; the review then picks that monitor's layout as its size changes.
+    /// Waits until Windows has finished the move (and any change of display scaling that comes with it).
+    /// </summary>
+    void FollowMonitor()
+    {
+        if (filledMonitor == null) return;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+        {
+            if (Monitors.Current(this) is { } now && now != filledMonitor)
+                filledMonitor = Monitors.Fill(this, now);
+        });
+    }
 
     /// <summary>
     /// Remembers the monitor the window is on. Not while a scan is running: the library is busy on the scanning thread
