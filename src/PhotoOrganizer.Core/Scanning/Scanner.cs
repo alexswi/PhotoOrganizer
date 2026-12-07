@@ -6,73 +6,139 @@ using PhotoOrganizer.Core.Storage;
 
 namespace PhotoOrganizer.Core.Scanning;
 
-/// <summary>Walks one folder for CR3 files and records them as Photos and Copies, then proposes Sessions for new Photos.</summary>
-sealed class Scanner(SqliteConnection db)
+/// <summary>
+/// Walks the Sources for CR3 files and records them as Photos and Copies, then proposes Sessions for new Photos.
+/// Everything one scan records is committed together, also when it is cancelled, so the library stays consistent and
+/// the next scan picks up whatever this one did not reach.
+/// </summary>
+/// <remarks>
+/// A Photo is "first met in the Output folder" when the scan that first finds it finds a Copy of it inside
+/// <paramref name="outputFolder"/>, wherever else that scan also finds it. Such a Photo is never proposed for a
+/// Session, so it is not offered for review, also when it turns up in a Source later.
+/// </remarks>
+sealed class Scanner(SqliteConnection db, SkipRules skipRules, string? outputFolder)
 {
-    public ScanResult Scan(string folder, CancellationToken cancellationToken)
+    /// <summary>Photos this scan added to the library.</summary>
+    readonly HashSet<long> newPhotos = [];
+
+    /// <summary>How often, at most, progress is reported while files are found inside one folder.</summary>
+    static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(100);
+
+    /// <param name="roots">Normalized folders to walk. A root that does not exist is reported as not connected.</param>
+    public ScanResult Scan(IReadOnlyList<string> roots, IProgress<ScanProgress>? progress, CancellationToken cancellationToken)
     {
-        var root = NormalizeFolder(folder);
-        if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"Folder not found: {root}");
-
-        int found = 0, newCopies = 0, newPhotos = 0;
+        int found = 0, newCopies = 0, newPhotoCount = 0;
         var unreadable = new List<UnreadableFile>();
+        var notConnected = new List<string>();
+        var lastReport = System.Diagnostics.Stopwatch.StartNew();
+        var lastFolder = "";
         using var tx = db.BeginTransaction();
-        db.Execute(tx, "INSERT INTO sources (path, added_at) VALUES ($path, $at) ON CONFLICT(path) DO NOTHING",
-            ("$path", root), ("$at", DateTime.UtcNow.ToString("O")));
 
-        foreach (var path in Cr3Files(root))
+        foreach (var root in OutermostOnly(roots))
         {
             if (cancellationToken.IsCancellationRequested) break;
-            found++;
-            var file = new FileInfo(path);
-            var modified = file.LastWriteTimeUtc.ToString("O");
-            var known = db.Scalar(tx, "SELECT 1 FROM copies WHERE path = $path AND file_size = $size AND modified_utc = $modified",
-                ("$path", path), ("$size", file.Length), ("$modified", modified));
-            if (known != null) continue;
-
-            Cr3Metadata cr3;
-            ContentFingerprint fingerprint;
-            try
+            if (!Directory.Exists(root))
             {
-                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.RandomAccess);
-                cr3 = Cr3Reader.Read(stream);
-                fingerprint = ContentFingerprint.Of(stream);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                unreadable.Add(new UnreadableFile(path, e.Message));
+                notConnected.Add(root);
                 continue;
             }
-
-            var (photoId, isNew) = FindOrAddPhoto(tx, fingerprint, cr3);
-            if (isNew) newPhotos++;
-            if (RecordCopy(tx, path, file.Length, modified, photoId, cr3)) newCopies++;
+            foreach (var path in Cr3Files(root, folder => progress?.Report(new ScanProgress(found, lastFolder = folder)), cancellationToken))
+            {
+                if (cancellationToken.IsCancellationRequested) break;
+                found++;
+                if (lastReport.Elapsed >= ProgressInterval)
+                {
+                    progress?.Report(new ScanProgress(found, lastFolder));
+                    lastReport.Restart();
+                }
+                if (Record(tx, path, unreadable) is var (copyIsNew, photoIsNew))
+                {
+                    if (copyIsNew) newCopies++;
+                    if (photoIsNew) newPhotoCount++;
+                }
+            }
         }
+        progress?.Report(new ScanProgress(found, lastFolder));
 
         ProposeSessions(tx);
         tx.Commit();
         cancellationToken.ThrowIfCancellationRequested();
-        return new ScanResult(found, newCopies, newPhotos, unreadable);
+        return new ScanResult(found, newCopies, newPhotoCount, unreadable) { NotConnected = notConnected };
     }
 
-    static string NormalizeFolder(string folder)
+    /// <summary>Drops a root that lies inside another root, so no folder is walked twice.</summary>
+    static IEnumerable<string> OutermostOnly(IReadOnlyList<string> roots) =>
+        roots.Where(r => !roots.Any(other => !string.Equals(other, r, StringComparison.OrdinalIgnoreCase) && Folders.Contains(other, r)))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Records the file at <paramref name="path"/>. Null when it is unchanged since the last scan or cannot be read.</summary>
+    (bool CopyIsNew, bool PhotoIsNew)? Record(SqliteTransaction tx, string path, List<UnreadableFile> unreadable)
     {
-        var full = Path.GetFullPath(folder);
-        var trimmed = Path.TrimEndingDirectorySeparator(full);
-        // Keep "D:\" for a drive root rather than "D:".
-        return Path.GetPathRoot(full) == full ? full : trimmed;
+        var file = new FileInfo(path);
+        var modified = file.LastWriteTimeUtc.ToString("O");
+        var known = db.Scalar(tx, "SELECT 1 FROM copies WHERE path = $path AND file_size = $size AND modified_utc = $modified",
+            ("$path", path), ("$size", file.Length), ("$modified", modified));
+        if (known != null) return null;
+
+        Cr3Metadata cr3;
+        ContentFingerprint fingerprint;
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.RandomAccess);
+            cr3 = Cr3Reader.Read(stream);
+            fingerprint = ContentFingerprint.Of(stream);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            unreadable.Add(new UnreadableFile(path, e.Message));
+            return null;
+        }
+
+        var (photoId, photoIsNew) = FindOrAddPhoto(tx, fingerprint, cr3);
+        if (photoIsNew) newPhotos.Add(photoId);
+        if (outputFolder != null && newPhotos.Contains(photoId) && Folders.Contains(outputFolder, path))
+            db.Execute(tx, "UPDATE photos SET first_met_in_output = 1 WHERE id = $id", ("$id", photoId));
+        var copyIsNew = RecordCopy(tx, path, file.Length, modified, photoId, cr3);
+        return (copyIsNew, photoIsNew);
     }
 
-    static IEnumerable<string> Cr3Files(string root) =>
-        Directory.EnumerateFiles(root, "*", new EnumerationOptions
+    /// <summary>
+    /// The CR3 files under <paramref name="root"/>, folder by folder. <paramref name="entering"/> is told each folder
+    /// as it is read. Folders the skip rules name are passed over; hidden and system folders are walked otherwise,
+    /// so turning a skip off really scans that folder. Folders that cannot be opened are passed over.
+    /// Links (junctions, symbolic links) are not followed, so no folder is walked twice and no walk loops.
+    /// </summary>
+    IEnumerable<string> Cr3Files(string root, Action<string> entering, CancellationToken cancellationToken)
+    {
+        var options = new EnumerationOptions
         {
-            RecurseSubdirectories = true,
             IgnoreInaccessible = true,
             MatchCasing = MatchCasing.CaseInsensitive,
-            // Hidden and system entries (such as $RECYCLE.BIN) are skipped for now; #4 owns the skip rules.
-            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
-        })
-        .Where(p => string.Equals(Path.GetExtension(p), ".cr3", StringComparison.OrdinalIgnoreCase));
+            AttributesToSkip = FileAttributes.ReparsePoint,
+        };
+        var folders = new Stack<string>();
+        folders.Push(root);
+        while (folders.Count > 0 && !cancellationToken.IsCancellationRequested)
+        {
+            var folder = folders.Pop();
+            entering(folder);
+            IEnumerable<string> files, subfolders;
+            try
+            {
+                files = Directory.EnumerateFiles(folder, "*.cr3", options).Order(StringComparer.OrdinalIgnoreCase).ToList();
+                subfolders = Directory.EnumerateDirectories(folder, "*", options).Order(StringComparer.OrdinalIgnoreCase).Reverse().ToList();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                continue;   // vanished or locked since its parent was listed
+            }
+            foreach (var file in files)
+                if (string.Equals(Path.GetExtension(file), ".cr3", StringComparison.OrdinalIgnoreCase))   // "*.cr3" also matches "x.cr3x" on Windows
+                    yield return file;
+            foreach (var subfolder in subfolders)
+                if (!skipRules.Skips(subfolder)) folders.Push(subfolder);
+        }
+    }
 
     (long Id, bool IsNew) FindOrAddPhoto(SqliteTransaction tx, ContentFingerprint fingerprint, Cr3Metadata cr3)
     {
@@ -119,7 +185,7 @@ sealed class Scanner(SqliteConnection db)
     /// <summary>Puts every Photo that has no Session yet into the proposed Session for its shooting day.</summary>
     void ProposeSessions(SqliteTransaction tx)
     {
-        var unplaced = db.Query(tx, "SELECT id, capture_time FROM photos WHERE session_id IS NULL",
+        var unplaced = db.Query(tx, "SELECT id, capture_time FROM photos WHERE session_id IS NULL AND first_met_in_output = 0",
             r => (Id: r.GetInt64(0), Time: Db.CaptureTimeFromDb(r.GetString(1))));
         foreach (var day in SessionProposal.ByShootingDay(unplaced, p => p.Time))
         {
