@@ -64,8 +64,8 @@ public sealed record CleanUpPlan(
 /// The Copies the files must match byte for byte and that stay. For a Kept Photo: its Copy in the Output folder (where
 /// Finish puts it, when the copy has not run yet); a file that does not match it stays. For a Rejected Photo: its other
 /// known Copies, left alone (on a memory card, say) or out of reach; if any of its Copies that can be read differ from
-/// another, or one Clean-up would remove cannot be read when it runs, none of them is removed. A left-alone Copy that
-/// cannot be read (a card out of the reader) holds nothing back.
+/// another, or one cannot be read when Clean-up runs, none of them is removed. A Copy on a memory card that cannot be
+/// read (a card out of the reader) holds nothing back.
 /// </param>
 public sealed record PhotoToCleanUp(long PhotoId, Decision Decision, IReadOnlyList<FileToRemove> Files, IReadOnlyList<string> CompareWith);
 

@@ -17,9 +17,9 @@ namespace PhotoOrganizer.Core.Finish;
 /// with that Copy; a file that does not match stays;</item>
 /// <item>a Rejected Photo's files with each other and with every other Copy of it the library knows and can read now
 /// (left alone or out of reach); if any differ, none of them is removed, since it is no longer clear which file the
-/// photographer judged. One that Clean-up would remove but cannot read now (a disk not connected) also holds back
-/// all; one it never removes (a card out of the reader) does not. A Rejected Photo with a single Copy that can be
-/// read has nothing to compare it with.</item>
+/// photographer judged. One that cannot be read now (a disk not connected) also holds back all, unless it is on a
+/// memory card (a card out of the reader). A Rejected Photo with a single Copy that can be read has nothing to compare
+/// it with.</item>
 /// </list>
 /// Each file must also still have the size and content fingerprint the library knows its Photo by (it was not replaced
 /// since the scan). Protection is checked again here, whatever the plan says.
@@ -132,10 +132,10 @@ sealed class CleanUpRemover(SqliteConnection db, IRecycleBin recycleBin, CleanUp
             return staying;
         }
 
-        // The other known Copies that can be read are compared too. One that cannot be read now holds back all if
-        // Clean-up would remove it once it is back (a disk not connected); one it never removes (a card out of the
-        // reader) does not, so the card workflow is not stuck until the card is put back.
-        if (photo.CompareWith.FirstOrDefault(c => !File.Exists(c) && protection.WhyLeftAlone(c) == null) is { } unreadable)
+        // The other known Copies that can be read are compared too. One that cannot be read now holds back all, except
+        // on a memory card (a card out of the reader): Clean-up never touches it, and the card workflow must not be
+        // stuck until the card is put back.
+        if (photo.CompareWith.FirstOrDefault(c => !File.Exists(c) && protection.WhyLeftAlone(c) != LeftAloneReason.MemoryCard) is { } unreadable)
         {
             foreach (var file in present) staying.Add(file.Path, $"Another copy of this photo, {unreadable}, cannot be compared now.");
             return staying;
