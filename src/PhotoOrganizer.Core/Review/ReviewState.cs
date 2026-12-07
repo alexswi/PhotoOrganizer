@@ -19,6 +19,7 @@ public sealed class ReviewState
     readonly int[] sequenceOf;   // Sequence index of each Photo
     readonly Decision[] decisions;   // decision on each Photo, by position
     readonly IReviewStore? store;
+    readonly HashSet<long> copied;   // ids of the Photos with a Copy in the Output folder
     readonly Stack<DecisionAction> history = new();   // decision actions made in this review, the last on top; F9 pops
 
     /// <param name="session">The Session under review.</param>
@@ -27,8 +28,10 @@ public sealed class ReviewState
     /// <param name="decisions">The decisions already made, by Photo id; a Photo not in it is Undecided.</param>
     /// <param name="store">Saves every decision and move as it is made; without one they are kept in memory only.</param>
     /// <param name="startPhoto">Id of the Photo to open on, in place of <paramref name="start"/>; ignored if it is not in the Session.</param>
+    /// <param name="copied">Ids of the Photos that have a Copy in the Output folder; those that are Kept are locked (<see cref="IsCopied"/>).</param>
     public ReviewState(SessionSummary session, IEnumerable<ReviewPhoto> photos, int start = 0,
-        IReadOnlyDictionary<long, Decision>? decisions = null, IReviewStore? store = null, long? startPhoto = null)
+        IReadOnlyDictionary<long, Decision>? decisions = null, IReviewStore? store = null, long? startPhoto = null,
+        IEnumerable<long>? copied = null)
     {
         Session = session;
         // Ties in capture time are broken by Photo id, so the order is the same every time the Session is opened.
@@ -40,6 +43,7 @@ public sealed class ReviewState
             for (int i = Sequences[s].Start; i < Sequences[s].End; i++) sequenceOf[i] = s;
         this.decisions = Photos.Select(p => decisions?.GetValueOrDefault(p.Id) ?? Decision.Undecided).ToArray();
         this.store = store;
+        this.copied = [.. copied ?? []];
         Current = startPhoto is { } id && IndexOf(id) is >= 0 and var at ? at : Math.Clamp(start, 0, Photos.Count - 1);
     }
 
@@ -75,6 +79,23 @@ public sealed class ReviewState
     public Decision DecisionOf(int index) => decisions[index];
 
     public Decision CurrentDecision => decisions[Current];
+
+    /// <summary>
+    /// True for a Kept Photo that Finish has copied to the Output folder: it is shown as copied and its decision is
+    /// locked, so that the library always matches what is in the Output folder. No key changes it, undo included.
+    /// </summary>
+    public bool IsCopied(int index) => decisions[index] == Decision.Kept && copied.Contains(Photos[index].Id);
+
+    /// <summary>
+    /// Tells an open review that these Photos now have a Copy in the Output folder, as after a Finish. From then on the
+    /// Kept ones are locked, and an earlier decision on them can no longer be undone.
+    /// </summary>
+    public void MarkCopied(IEnumerable<long> photoIds)
+    {
+        bool added = false;
+        foreach (var id in photoIds) added |= copied.Add(id);
+        if (added) Changed?.Invoke(this, EventArgs.Empty);
+    }
 
     /// <summary>The Session's counts of Kept, Rejected and Undecided Photos, as the bottom bar shows them.</summary>
     public DecisionCounts Counts => new(
@@ -149,6 +170,7 @@ public sealed class ReviewState
     /// </summary>
     void Decide(IReadOnlyList<DecisionChange> changes, int then)
     {
+        if (IsCopied(Current)) return;   // a decision key does nothing at all on a copied Photo, not even move on
         if (Apply(new DecisionAction(CurrentPhoto.Id, changes), then) is { } applied) history.Push(applied);
         else
         {
@@ -179,13 +201,13 @@ public sealed class ReviewState
     /// <summary>
     /// The one way decisions change, for decision keys and undo alike: the action and the Photo the review goes to
     /// <paramref name="then"/> are saved first, then the decisions are set here; the caller moves and raises
-    /// <see cref="Changed"/>. Changes that leave a decision as it was are dropped; a rule that must leave some Photos
-    /// alone whatever key is pressed (F3/F4/F5 and F9 alike) filters here too. Returns what was applied, which is what
+    /// <see cref="Changed"/>. Changes that leave a decision as it was are dropped, and so are changes to a copied Photo
+    /// (<see cref="IsCopied"/>), whatever key is pressed (F3/F4/F5 and F9 alike). Returns what was applied, which is what
     /// undo reverses, or null when no change was left (then nothing is saved).
     /// </summary>
     DecisionAction? Apply(DecisionAction action, int then)
     {
-        var changes = action.Changes.Where(c => c.From != c.To).ToList();
+        var changes = action.Changes.Where(c => c.From != c.To && !IsCopied(IndexOf(c.PhotoId))).ToList();
         if (changes.Count == 0) return null;
         var applied = action with { Changes = changes };
         store?.SaveDecisions(applied, Photos[then].Id);
