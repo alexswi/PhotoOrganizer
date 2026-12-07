@@ -120,6 +120,17 @@ public sealed class PhotoLibrary : IDisposable
         return new ReviewState(session, photos.Select(p => new ReviewPhoto(p.Key, p.Value.Time, p.Value.Camera, p.Value.Orientation, p.Value.Copies)));
     }
 
+    /// <summary>The device name of the monitor the window was last on, or null before the window was first placed.</summary>
+    public string? LastMonitor
+    {
+        get => db.Scalar(null, "SELECT monitor FROM window_placement WHERE id = 1") as string;
+        set
+        {
+            if (value == null) db.Execute(null, "DELETE FROM window_placement");
+            else db.Execute(null, "INSERT INTO window_placement (id, monitor) VALUES (1, $m) ON CONFLICT(id) DO UPDATE SET monitor = excluded.monitor", ("$m", value));
+        }
+    }
+
     /// <summary>The Sources, in the order they were added.</summary>
     public IReadOnlyList<Source> ListSources() =>
         db.Query(null, "SELECT id, path FROM sources ORDER BY id", r => new Source(r.GetInt64(0), r.GetString(1)));
