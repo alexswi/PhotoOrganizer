@@ -57,8 +57,10 @@ public partial class ReviewScreen : UserControl
         AddKey("Next", "F2");
         ColourCap(AddKey("Keep", "F3"), "Kept", "Kept");
         ColourCap(AddKey("Reject", "F4"), "RejectKeyCapBorder", "RejectedText");
+        AddKey("Keep this, reject the rest", "F5");
         AddKey("Zoom", "F6");
         AddKey("Sequence", "F7", "F8");
+        AddKey("Undo", "F9");
         AddKey("Split here", "X");
         AddKey("Sessions", "Esc");
 
@@ -113,6 +115,9 @@ public partial class ReviewScreen : UserControl
             // A held F3/F4 decides once: auto-repeat would mark a run of Photos the photographer never looked at.
             case Key.F3: if (!e.IsRepeat) review.Keep(); break;
             case Key.F4: if (!e.IsRepeat) review.Reject(); break;
+            // Held F5 and F9 act once too: a held F9 would walk back the whole history unseen.
+            case Key.F5: if (!e.IsRepeat) review.KeepThisRejectRest(); break;
+            case Key.F9: if (!e.IsRepeat) review.Undo(); break;
             case Key.F6: review.Loupe.ToggleZoom(); break;
             case Key.F7 or Key.Left: review.PreviousSequence(); break;
             case Key.F8 or Key.Right: review.NextSequence(); break;
