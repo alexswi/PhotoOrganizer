@@ -317,8 +317,20 @@ public sealed class PhotoLibrary : IDisposable
         }
         return new ReviewState(session, photos.Select(p => new ReviewPhoto(p.Key, p.Value.Time, p.Value.Camera, p.Value.Orientation, p.Value.Copies)),
             decisions: decisions, store: new LibraryReviewStore(db, sessionId), startPhoto: LibraryReviewStore.PositionOf(db, sessionId),
-            copied: photos.Keys.Where(IsCopiedToOutputFolder));
+            // As IsCopiedToOutputFolder, from the Copies just read rather than a query per Photo.
+            copied: OutputFolder is { } output
+                ? photos.Where(p => p.Value.Copies.Any(c => Folders.Contains(output, c.Path))).Select(p => p.Key)
+                : []);
     }
+
+    /// <summary>
+    /// What the detail pane beside the Session list shows for a Session: its counts, the subfolder it becomes, where its
+    /// review stopped and which folders hold its files. Reads the library only, never the disk; writes nothing.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">There is no Session with this id, or it offers no Photo for review.</exception>
+    public SessionDetail DetailOf(long sessionId) =>
+        SessionDetails.Of(OpenReview(sessionId), LibraryReviewStore.PositionOf(db, sessionId), OutputFolder,
+            ListSources(), LastSourceCheck()?.NotConnected ?? []);
 
     /// <summary>
     /// Splits a Session at a Photo, as the split key of the review does: that Photo and every later one (in the review's

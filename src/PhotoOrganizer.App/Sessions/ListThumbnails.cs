@@ -21,9 +21,12 @@ sealed class ListThumbnails
     readonly SemaphoreSlim slots = new(MaxDecodes);
 
     /// <summary>Fills the row's thumbnails, from the cache or by decoding them. Call on the screen thread.</summary>
-    public void Load(SessionRow row)
+    public void Load(SessionRow row) => Load(row.Thumbnails);
+
+    /// <summary>Fills these thumbnails (a row's, or the detail pane's), from the cache or by decoding them. Call on the screen thread.</summary>
+    public void Load(IEnumerable<ThumbnailSlot> slots)
     {
-        foreach (var slot in row.Thumbnails)
+        foreach (var slot in slots)
         {
             if (cache.TryGetValue(slot.Photo.Id, out var known)) slot.Image = known;
             else _ = Fill(slot);

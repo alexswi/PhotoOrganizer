@@ -40,6 +40,69 @@ public partial class MainWindow : Window
         KeyDown += OnKey;   // bubbling, so a later screen can take Esc first
         FirstRun.ScanRequested += () => _ = ScanAsync();
         FirstRun.CancelRequested += () => scan?.Cancel();
+        detailDelay = new System.Windows.Threading.DispatcherTimer { Interval = DetailDelay };
+        detailDelay.Tick += (_, _) => RefreshDetail();
+        SessionList.SelectionChanged += (_, _) =>
+        {
+            detailDelay.Stop();
+            detailDelay.Start();
+        };
+        SizeChanged += (_, _) => ShowDetailColumn();
+        Closed += (_, _) => detailDelay.Stop();   // no read of the library once it is closed
+    }
+
+    /// <summary>
+    /// How long the selection must rest before the detail pane follows it, so a held arrow key moves through the list
+    /// as fast as without the pane; only the Session the photographer stops on is read.
+    /// </summary>
+    static readonly TimeSpan DetailDelay = TimeSpan.FromMilliseconds(120);
+
+    readonly System.Windows.Threading.DispatcherTimer detailDelay;
+
+    /// <summary>The list's own width (the mock's), and the least it keeps beside the pane so a row's name and counts still show.</summary>
+    const double ListWidth = 1640, ListLeast = 1500;
+
+    /// <summary>The least room the detail pane is drawn in; with less, there is no pane and the list is as it was without it.</summary>
+    const double DetailLeast = 720;
+
+    /// <summary>
+    /// Shows the detail pane beside the list where there is room for both: the list keeps its width (at least
+    /// <see cref="ListLeast"/>) and the pane takes the rest. On a narrower window (a 16:9 monitor at 100%) there is no
+    /// pane and the list is exactly as it was without one. It is shown only while the list is.
+    /// </summary>
+    void ShowDetailColumn()
+    {
+        double room = ActualWidth - ListLeast;
+        bool show = SessionList.Visibility == Visibility.Visible && room >= DetailLeast;
+        DetailColumnWidth.Width = new GridLength(show ? Math.Max(DetailLeast, ActualWidth - ListWidth) : 0);
+        if (show == (DetailColumn.Visibility == Visibility.Visible)) return;
+        DetailColumn.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show) RefreshDetail();
+        else DetailPane.Clear();
+    }
+
+    /// <summary>
+    /// Shows the selected Session in the detail pane. Not while the library is busy on another thread (a scan, a copy)
+    /// or a screen covers the list: the list is filled again when that ends, and the pane follows.
+    /// </summary>
+    void RefreshDetail()
+    {
+        detailDelay.Stop();
+        if (DetailColumn.Visibility != Visibility.Visible) return;
+        if (scan != null || finishing is { IsWorking: true } || ScreenOnTop.Visibility == Visibility.Visible) return;
+        if (SessionList.SelectedItem is not SessionRow row)
+        {
+            DetailPane.Clear();
+            return;
+        }
+        try
+        {
+            DetailPane.Show(library.DetailOf(row.Session.Id), thumbnails);
+        }
+        catch (KeyNotFoundException)
+        {
+            DetailPane.Clear();   // the Session has gone since the list was filled
+        }
     }
 
     async Task StartAsync()
@@ -242,6 +305,7 @@ public partial class MainWindow : Window
         }
         Status.Visibility = Visibility.Collapsed;
         SessionList.Visibility = Visibility.Visible;
+        ShowDetailColumn();
         var selected = Math.Max(0, sessions.ToList().FindIndex(s => s.Id == select));
         SessionList.SelectedIndex = selected;
         SessionList.UpdateLayout();
@@ -254,6 +318,7 @@ public partial class MainWindow : Window
         Status.Text = text;
         Status.Visibility = Visibility.Visible;
         SessionList.Visibility = Visibility.Collapsed;
+        ShowDetailColumn();
     }
 
     void OnKey(object sender, KeyEventArgs e)

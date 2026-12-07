@@ -1,0 +1,51 @@
+<UserControl x:Class="PhotoOrganizer.App.Sessions.SessionDetailPane"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource Panel}" Foreground="{StaticResource Text}"
+             Focusable="False" ClipToBounds="True">
+    <!--
+        The detail pane beside the Session list (spec "Screens"), drawn from prototype/look-and-feel, Sessions.dc.html:
+        the selected Session's date, name and output subfolder, its totals, where its review stopped and which folders
+        hold its files. Nothing in it takes the keyboard: the list keeps every key.
+        Sizes are the mock's (3440x1440 at 100%). With less room (display scaling) the thumbnails of "Where you stopped"
+        shrink to what is left, so the folders below always show.
+    -->
+    <Border x:Name="Body" Padding="48,36" Visibility="Hidden">
+        <!-- Top-aligned, so the thumbnails' row takes only what they need and the folders follow right below them. -->
+        <Grid VerticalAlignment="Top">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <DockPanel LastChildFill="True">
+                <!-- A long path keeps its end, the subfolder's own name (see PathText). -->
+                <TextBlock x:Name="BecomesLine" DockPanel.Dock="Right" VerticalAlignment="Bottom" Margin="28,0,0,8"
+                           MaxWidth="560" TextTrimming="CharacterEllipsis">
+                    <Run Text="Becomes " Foreground="{StaticResource TextTertiary}" /><Run x:Name="BecomesPath"
+                        FontFamily="{StaticResource Mono}" FontSize="13" Foreground="{StaticResource TextSecondary}" />
+                </TextBlock>
+                <StackPanel>
+                    <TextBlock x:Name="DateLine" FontFamily="{StaticResource Mono}" Foreground="{StaticResource TextTertiary}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="NameLine" FontSize="40" FontWeight="SemiBold" Margin="0,8,0,0" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Totals: five tiles, 16 apart -->
+            <UniformGrid x:Name="Totals" Grid.Row="1" Columns="5" Margin="-8,32,-8,0" />
+
+            <TextBlock x:Name="StoppedHeading" Grid.Row="2" FontWeight="SemiBold" Margin="0,32,0,14" />
+            <Viewbox Grid.Row="3" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Top">
+                <StackPanel x:Name="Stopped" Orientation="Horizontal" />
+            </Viewbox>
+
+            <TextBlock Grid.Row="4" Text="Where its files are" FontWeight="SemiBold" Margin="0,32,0,12" />
+            <StackPanel x:Name="Files" Grid.Row="5" />
+        </Grid>
+    </Border>
+</UserControl>

@@ -47,8 +47,13 @@
         <Grid Grid.Row="1">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" MaxWidth="1640" />
-            <ColumnDefinition Width="0*" />
+            <!-- 0 while the detail pane is hidden; set in ShowDetailColumn when it is shown. -->
+            <ColumnDefinition x:Name="DetailColumnWidth" Width="0" />
         </Grid.ColumnDefinitions>
+        <!-- The detail pane of the selected Session (#17); only where it has room beside a list that keeps its own width. -->
+        <Border x:Name="DetailColumn" Grid.Column="1" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Visibility="Collapsed">
+            <sessions:SessionDetailPane x:Name="DetailPane" />
+        </Border>
         <ListBox x:Name="SessionList" Margin="28,20" Background="Transparent" BorderThickness="0"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden" FocusVisualStyle="{x:Null}">
             <ListBox.ItemContainerStyle>
