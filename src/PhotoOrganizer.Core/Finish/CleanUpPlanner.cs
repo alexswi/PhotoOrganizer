@@ -62,6 +62,13 @@ sealed class CleanUpPlanner(SqliteConnection db, IDrives drives, DevelopedFolder
         return new CleanUpPlan(toCleanUp, leftAlone, outOfReach, WaitsForCopy: !finished || !everyKeptPhotoCopied);
     }
 
+    /// <summary>
+    /// <see cref="CleanUpPlan.HasFilesToRemove"/> of the plan holding these Copies of a Session's judged (offered) Photos,
+    /// worked out without the disk: <see cref="Plan"/> puts every Copy that is not protected either among the files to
+    /// remove or among those out of reach, and both count.
+    /// </summary>
+    public bool HasFilesToRemove(IEnumerable<string> copiesOfJudgedPhotos) => copiesOfJudgedPhotos.Any(path => Protection(path) == null);
+
     /// <summary>Why Clean-up must leave the Copy at <paramref name="path"/> alone, or null when it may remove it.</summary>
     /// <remarks>
     /// A memory card is known both from the drive now and from the Sources holding it, which remember whether
