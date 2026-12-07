@@ -169,6 +169,46 @@ public class DecisionsTests : IDisposable
         Assert.Equal("x.CR3", t.Library.OpenReview(sessions.Single(s => s.Date.Day == 13).Id).CurrentPhoto.FileName);
     }
 
+    [Fact]
+    public void A_split_leaves_every_decision_as_it_was()
+    {
+        t.Photo("m1.CR3", "2025-08-12 09:00:00");
+        t.Photo("m2.CR3", "2025-08-12 09:05:00");
+        t.Photo("e1.CR3", "2025-08-12 19:00:00");
+        t.Photo("e2.CR3", "2025-08-12 19:05:00");
+        t.Library.Scan(t.PhotosRoot);
+        var review = OpenTheSession();
+        review.Keep();
+        review.Reject();
+        review.Reject();
+
+        var evening = t.Library.SplitSession(review.Session.Id, review.Photos[2].Id)!;
+        t.Reopen();
+
+        Assert.Equal(new Dictionary<string, Decision> { ["m1.CR3"] = Decision.Kept, ["m2.CR3"] = Decision.Rejected },
+            DecisionsByFile(t.Library.OpenReview(review.Session.Id)));
+        Assert.Equal(new Dictionary<string, Decision> { ["e1.CR3"] = Decision.Rejected, ["e2.CR3"] = Decision.Undecided },
+            DecisionsByFile(t.Library.OpenReview(evening.Id)));
+    }
+
+    [Fact]
+    public void After_a_split_the_remembered_photo_opens_in_its_new_session_and_the_original_opens_on_its_last_photo()
+    {
+        t.Photo("m1.CR3", "2025-08-12 09:00:00");
+        t.Photo("m2.CR3", "2025-08-12 09:05:00");
+        t.Photo("e1.CR3", "2025-08-12 19:00:00");
+        t.Photo("e2.CR3", "2025-08-12 19:05:00");
+        t.Library.Scan(t.PhotosRoot);
+        var review = OpenTheSession();
+        review.GoTo(3);
+
+        var evening = t.Library.SplitSession(review.Session.Id, review.Photos[2].Id)!;
+        t.Reopen();
+
+        Assert.Equal("m2.CR3", t.Library.OpenReview(review.Session.Id).CurrentPhoto.FileName);
+        Assert.Equal("e2.CR3", t.Library.OpenReview(evening.Id).CurrentPhoto.FileName);
+    }
+
     static List<string> FilesUnder(string folder) =>
         Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
             .Select(f => new FileInfo(f))
