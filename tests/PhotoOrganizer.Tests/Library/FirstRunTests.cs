@@ -192,7 +192,7 @@ public class FirstRunTests : IDisposable
         t.Library.RecheckSources();
         var again = t.Library.RecheckSources();
 
-        Assert.Equal(0, again.FilesGone);
+        Assert.Equal(0, again.CopiesGone);
         Assert.Equal(new[] { Row(2025, 8, 13, 1), Row(2025, 8, 12, 1), Row(2025, 8, 3, 1) }, ListedSessions());
     }
 

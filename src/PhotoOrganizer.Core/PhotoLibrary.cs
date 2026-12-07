@@ -32,7 +32,9 @@ public sealed record Source(long Id, string Path)
 /// <summary>A file with a CR3 extension the scan could not read, and why. It is not recorded as a Photo.</summary>
 public sealed record UnreadableFile(string Path, string Reason);
 
-/// <summary>What one scan did.</summary>
+/// <summary>
+/// What one scan did. <see cref="FilesFound"/> counts the CR3 files met, read or not; those read are Copies.
+/// </summary>
 public sealed record ScanResult(int FilesFound, int NewCopies, int NewPhotos, IReadOnlyList<UnreadableFile> Unreadable);
 
 /// <summary>How far a running scan has got: CR3 files found so far, and the folder being read.</summary>
@@ -187,7 +189,7 @@ public sealed class PhotoLibrary : IDisposable
     public SourceCheck RecheckSources(IProgress<ScanProgress>? progress, CancellationToken cancellationToken = default)
     {
         var scanner = NewScanner(progress);
-        int newFiles = 0, newPhotos = 0, gone = 0, unreadable = 0;
+        int newCopies = 0, newPhotos = 0, gone = 0, unreadable = 0;
         var notConnected = new List<Source>();
         var sources = ListSources();
         foreach (var source in sources)
@@ -196,7 +198,7 @@ public sealed class PhotoLibrary : IDisposable
                 .Select(s => s.Path).ToList();
             var found = scanner.Recheck(source.Path, inside, MissingMeansGone(source.Path, source.IsMemoryCard), cancellationToken);
             if (!found.Connected) notConnected.Add(source);
-            newFiles += found.NewCopies;
+            newCopies += found.NewCopies;
             newPhotos += found.NewPhotos;
             gone += found.GoneCopies;
             unreadable += found.Unreadable;
@@ -205,7 +207,7 @@ public sealed class PhotoLibrary : IDisposable
         if (OutputFolder is { } output && (Directory.Exists(output) || MissingMeansGone(output, onMemoryCard: false)))
             gone += scanner.DropMissingCopies(output, cancellationToken);
         scanner.ReportProgress();
-        var check = new SourceCheck(DateTime.UtcNow, newFiles, newPhotos, gone, notConnected, unreadable);
+        var check = new SourceCheck(DateTime.UtcNow, newCopies, newPhotos, gone, notConnected, unreadable);
         Remember(check);
         return check;
     }
@@ -225,8 +227,8 @@ public sealed class PhotoLibrary : IDisposable
             VALUES ($at, $new, $photos, $gone, $unreadable)
             RETURNING id
             """,
-            ("$at", check.CheckedAtUtc.ToString("O", CultureInfo.InvariantCulture)), ("$new", check.NewFiles),
-            ("$photos", check.NewPhotos), ("$gone", check.FilesGone), ("$unreadable", check.UnreadableFiles));
+            ("$at", check.CheckedAtUtc.ToString("O", CultureInfo.InvariantCulture)), ("$new", check.NewCopies),
+            ("$photos", check.NewPhotos), ("$gone", check.CopiesGone), ("$unreadable", check.UnreadableFiles));
         foreach (var source in check.NotConnected)
             db.Execute(tx, "INSERT INTO source_check_not_connected (check_id, source_id) VALUES ($check, $source)",
                 ("$check", id), ("$source", source.Id));

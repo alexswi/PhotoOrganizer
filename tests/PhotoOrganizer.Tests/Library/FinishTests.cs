@@ -121,7 +121,7 @@ public class FinishTests : IDisposable
         File.Delete(t.PathOf(output + "/2025-08-12/a.CR3"));   // the photographer drops it after all
         var check = t.Reopen().RecheckSources();
 
-        Assert.Equal(1, check.FilesGone);
+        Assert.Equal(1, check.CopiesGone);
         Assert.False(t.Library.IsCopiedToOutputFolder(photo));
         Assert.False(t.Library.OpenReview(session.Id).IsCopied(0));
         Assert.Equal(SessionState.InReview, t.Library.SessionStates()[session.Id]);
@@ -142,7 +142,7 @@ public class FinishTests : IDisposable
         t.Drives.Undeclare(t.PathOf("usb"));
         var check = t.Reopen().RecheckSources();
 
-        Assert.Equal(0, check.FilesGone);
+        Assert.Equal(0, check.CopiesGone);
         Assert.True(t.Library.IsCopiedToOutputFolder(photo));
     }
 

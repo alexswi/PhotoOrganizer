@@ -378,7 +378,7 @@ public class CleanUpTests : IDisposable
         Assert.Equal([inOutput], review.Photos[0].Copies.Select(c => c.Path).ToArray());
         Assert.Empty(review.Photos[1].Copies);
         Assert.Single(review.Photos[2].Copies);
-        Assert.Equal(2, t.Library.Totals().Files);
+        Assert.Equal(2, t.Library.Totals().Copies);
         var after = t.Library.PlanFinish(session.Id).CleanUp;
         Assert.False(after.HasFilesToRemove);
         Assert.False(after.CanBeAnswered);

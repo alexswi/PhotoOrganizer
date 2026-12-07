@@ -27,7 +27,7 @@ public class RecheckSourcesTests : IDisposable
 
         var check = t.Reopen().RecheckSources();
 
-        Assert.Equal((2, 2), (check.NewFiles, check.NewPhotos));
+        Assert.Equal((2, 2), (check.NewCopies, check.NewPhotos));
         Assert.Equal(new[] { Row(2025, 8, 14, 1), Row(2025, 8, 12, 2) }, ListedSessions());
     }
 
@@ -39,14 +39,14 @@ public class RecheckSourcesTests : IDisposable
         File.Copy(twice, t.PathOf("card/backup/1.CR3"));
         var once = t.Photo("card/2.CR3", "2025-08-12 11:00:00");
         t.Library.Scan(t.PathOf("card"));
-        Assert.Equal(3, t.Library.Totals().Files);
+        Assert.Equal(3, t.Library.Totals().Copies);
 
         File.Delete(twice);
         File.Delete(once);
         var check = t.Reopen().RecheckSources();
 
-        Assert.Equal((0, 2), (check.NewFiles, check.FilesGone));
-        Assert.Equal(1, t.Library.Totals().Files);
+        Assert.Equal((0, 2), (check.NewCopies, check.CopiesGone));
+        Assert.Equal(1, t.Library.Totals().Copies);
         Assert.Equal(new[] { Row(2025, 8, 12, 2) }, ListedSessions());
     }
 
@@ -60,8 +60,8 @@ public class RecheckSourcesTests : IDisposable
         File.Move(file, t.PathOf("card/sorted/renamed.CR3"));
         var check = t.Reopen().RecheckSources();
 
-        Assert.Equal((1, 0, 1), (check.NewFiles, check.NewPhotos, check.FilesGone));
-        Assert.Equal(1, t.Library.Totals().Files);
+        Assert.Equal((1, 0, 1), (check.NewCopies, check.NewPhotos, check.CopiesGone));
+        Assert.Equal(1, t.Library.Totals().Copies);
         Assert.Equal(new[] { Row(2025, 8, 12, 1) }, ListedSessions());
     }
 
@@ -76,8 +76,8 @@ public class RecheckSourcesTests : IDisposable
         using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))   // locked by another program
             check = t.Reopen().RecheckSources();
 
-        Assert.Equal((0, 1), (check.FilesGone, check.UnreadableFiles));
-        Assert.Equal(1, t.Library.Totals().Files);
+        Assert.Equal((0, 1), (check.CopiesGone, check.UnreadableFiles));
+        Assert.Equal(1, t.Library.Totals().Copies);
     }
 
     [Fact]
@@ -94,16 +94,16 @@ public class RecheckSourcesTests : IDisposable
         var check = t.Reopen().RecheckSources();
 
         Assert.Equal(new[] { t.PathOf("card_2") }, check.NotConnected.Select(s => s.Path));
-        Assert.Equal((0, 0), (check.NewFiles, check.FilesGone));
-        Assert.Equal(3, t.Library.Totals().Files);
+        Assert.Equal((0, 0), (check.NewCopies, check.CopiesGone));
+        Assert.Equal(3, t.Library.Totals().Copies);
         Assert.Equal(sessionsBefore, ListedSessions());
 
         Directory.Move(t.PathOf("drawer"), t.PathOf("card_2"));   // and put back
         var again = t.Library.RecheckSources();
 
         Assert.Empty(again.NotConnected);
-        Assert.Equal((0, 0), (again.NewFiles, again.FilesGone));
-        Assert.Equal(3, t.Library.Totals().Files);
+        Assert.Equal((0, 0), (again.NewCopies, again.CopiesGone));
+        Assert.Equal(3, t.Library.Totals().Copies);
     }
 
     [Fact]
@@ -120,8 +120,8 @@ public class RecheckSourcesTests : IDisposable
         var check = t.Reopen().RecheckSources();
 
         Assert.Empty(check.NotConnected);
-        Assert.Equal(2, check.FilesGone);
-        Assert.Equal(1, t.Library.Totals().Files);
+        Assert.Equal(2, check.CopiesGone);
+        Assert.Equal(1, t.Library.Totals().Copies);
         Assert.Equal(new[] { Row(2025, 8, 12, 3) }, ListedSessions());   // the Photos stay
     }
 
@@ -141,8 +141,8 @@ public class RecheckSourcesTests : IDisposable
         var check = t.Reopen().RecheckSources();
 
         Assert.Equal(new[] { t.PathOf("usb/photos"), t.PathOf("card/DCIM") }, check.NotConnected.Select(s => s.Path));
-        Assert.Equal(0, check.FilesGone);
-        Assert.Equal(2, t.Library.Totals().Files);
+        Assert.Equal(0, check.CopiesGone);
+        Assert.Equal(2, t.Library.Totals().Copies);
     }
 
     [Fact]
@@ -154,13 +154,13 @@ public class RecheckSourcesTests : IDisposable
         File.Copy(b, t.PathOf("card/2-copy.CR3"));
         t.Photo("card/3.CR3", "2025-08-13 09:00:00");
         t.Library.Scan(t.PathOf("card"));
-        Assert.Equal(new LibraryTotals(Photos: 3, Sessions: 2, Files: 5, DuplicatesHidden: 2), t.Library.Totals());
+        Assert.Equal(new LibraryTotals(Photos: 3, Sessions: 2, Copies: 5, DuplicatesHidden: 2), t.Library.Totals());
 
         File.Delete(b);
         File.Delete(t.PathOf("card/2-copy.CR3"));
         t.Reopen().RecheckSources();
 
-        Assert.Equal(new LibraryTotals(Photos: 3, Sessions: 2, Files: 3, DuplicatesHidden: 1), t.Library.Totals());
+        Assert.Equal(new LibraryTotals(Photos: 3, Sessions: 2, Copies: 3, DuplicatesHidden: 1), t.Library.Totals());
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public class RecheckSourcesTests : IDisposable
 
         Assert.ThrowsAny<OperationCanceledException>(() => t.Reopen().RecheckSources(new CancellationToken(canceled: true)));
 
-        Assert.Equal(2, t.Library.Totals().Files);
+        Assert.Equal(2, t.Library.Totals().Copies);
         Assert.Null(t.Library.LastSourceCheck());
     }
 
@@ -188,9 +188,9 @@ public class RecheckSourcesTests : IDisposable
         File.Delete(t.PathOf("card/1.CR3"));
 
         Assert.Equal(new[] { Row(2025, 8, 12, 1) }, ListedSessions());
-        Assert.Equal(1, t.Library.Totals().Files);
+        Assert.Equal(1, t.Library.Totals().Copies);
         var next = t.Reopen().RecheckSources();
-        Assert.Equal((1, 1), (next.NewFiles, next.FilesGone));
+        Assert.Equal((1, 1), (next.NewCopies, next.CopiesGone));
         Assert.Equal(new[] { Row(2025, 8, 12, 2) }, ListedSessions());
     }
 
@@ -214,7 +214,7 @@ public class RecheckSourcesTests : IDisposable
         Assert.Equal(DateTimeKind.Utc, remembered.CheckedAtUtc.Kind);
         Assert.Equal(
             (check.CheckedAtUtc, 1, 1, 0, 0),
-            (remembered.CheckedAtUtc, remembered.NewFiles, remembered.NewPhotos, remembered.FilesGone, remembered.UnreadableFiles));
+            (remembered.CheckedAtUtc, remembered.NewCopies, remembered.NewPhotos, remembered.CopiesGone, remembered.UnreadableFiles));
         Assert.Equal(new[] { t.PathOf("other") }, remembered.NotConnected.Select(s => s.Path));
     }
 
@@ -228,6 +228,6 @@ public class RecheckSourcesTests : IDisposable
         t.Library.Scan(t.PathOf("backup"));
 
         Assert.Equal(new[] { Row(2025, 8, 12, 1) }, ListedSessions());
-        Assert.Equal(new LibraryTotals(Photos: 1, Sessions: 1, Files: 2, DuplicatesHidden: 1), t.Library.Totals());
+        Assert.Equal(new LibraryTotals(Photos: 1, Sessions: 1, Copies: 2, DuplicatesHidden: 1), t.Library.Totals());
     }
 }
