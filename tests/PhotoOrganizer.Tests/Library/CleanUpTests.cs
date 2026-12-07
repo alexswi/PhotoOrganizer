@@ -431,22 +431,40 @@ public class CleanUpTests : IDisposable
     }
 
     [Fact]
-    public void A_rejected_photo_whose_card_is_not_in_the_reader_keeps_its_copy_on_disk()
+    public void A_rejected_photo_whose_card_is_not_in_the_reader_still_loses_its_copies_on_disk()
     {
         t.Drive("card", memoryCard: true);
         var onCard = t.Photo("card/065A0041.CR3", "2025-08-12 09:00:00");
-        var onDisk = CopyOf(onCard, "disk/065A0041.CR3");
+        var onDisk = CopyOf(onCard, "disk/a/065A0041.CR3");
+        var again = CopyOf(onCard, "disk/b/065A0041.CR3");
         var session = ScanAndDecide([Decision.Rejected], "card", "disk");
         Directory.Move(t.PathOf("card"), t.PathOf("card-in-a-drawer"));
 
         var plan = FinishThenPlan(session);
-        Assert.Equal([onDisk], Paths(plan.CleanUp.Files));
+        Assert.Equal([onDisk, again], Paths(plan.CleanUp.Files));
         Assert.Equal(LeftAloneReason.MemoryCard, Assert.Single(plan.CleanUp.LeftAlone).Reason);
         var result = t.Library.CleanUp(plan);
 
+        Assert.Equal([onDisk, again], t.RecycleBin.Sent.Order(StringComparer.OrdinalIgnoreCase).ToArray());
+        Assert.Equal(plan.CleanUp.Files.Count, result.FilesRemoved);
+        Assert.Empty(result.NotRemoved);
+        Assert.False(t.Library.PlanFinish(session.Id).CleanUp.HasFilesToRemove);
+    }
+
+    [Fact]
+    public void A_rejected_photo_whose_card_is_not_in_the_reader_keeps_copies_on_disk_that_differ_from_each_other()
+    {
+        t.Drive("card", memoryCard: true);
+        var onCard = LargePhoto("card/065A0041.CR3", "2025-08-12 09:00:00");
+        var onDisk = CopyOf(onCard, "disk/a/065A0041.CR3");
+        var lookalike = LookalikeOf(onCard, "disk/b/065A0041.CR3");
+        var session = ScanAndDecide([Decision.Rejected], "card", "disk");
+        Directory.Move(t.PathOf("card"), t.PathOf("card-in-a-drawer"));
+
+        var result = t.Library.CleanUp(FinishThenPlan(session));
+
         Assert.Empty(t.RecycleBin.Sent);
-        Assert.True(File.Exists(onDisk));
-        Assert.Equal(onDisk, Assert.Single(result.NotRemoved).Path);
+        Assert.Equal([onDisk, lookalike], result.NotRemoved.Select(n => n.Path).Order(StringComparer.OrdinalIgnoreCase).ToArray());
     }
 
     [Fact]
