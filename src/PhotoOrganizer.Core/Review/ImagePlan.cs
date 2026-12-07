@@ -32,7 +32,7 @@ public static class ImagePlan
 
     // An image this far from the current Photo, or further, is dropped. A little beyond what is loaded ahead,
     // so stepping back and forth does not decode the same image again.
-    // A full-size image is large (about 130 MB for an EOS R5), so only the current Photo and its neighbours are held.
+    // A full-size image is large (well over 100 MB for an EOS R5), so only the current Photo and its neighbours are held.
     const int KeepFull = 1, KeepFit = 3, KeepPreview = 6, KeepThumbnail = 150;
 
     /// <summary>

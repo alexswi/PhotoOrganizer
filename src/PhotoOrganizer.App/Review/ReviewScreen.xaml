@@ -33,7 +33,7 @@
 
         <!-- Whole photo. The image and the marker layer get the same explicit size, so the marker sits on the photo. -->
         <Grid x:Name="PhotoArea" Grid.Row="0" Grid.Column="1" Background="{StaticResource PhotoBackdrop}" ClipToBounds="True">
-            <Image x:Name="WholePhoto" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"
+            <Image x:Name="WholePhoto" Stretch="Fill" ClipToBounds="True" RenderOptions.BitmapScalingMode="HighQuality"
                    HorizontalAlignment="Center" VerticalAlignment="Center" />
             <Canvas x:Name="MarkerLayer" HorizontalAlignment="Center" VerticalAlignment="Center" Background="Transparent" Cursor="Cross">
                 <!-- The area the loupe shows: amber, with a thin dark edge so it shows on bright skies too -->

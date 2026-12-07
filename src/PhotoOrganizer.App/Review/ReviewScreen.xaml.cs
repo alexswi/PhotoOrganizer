@@ -192,6 +192,8 @@ public partial class ReviewScreen : UserControl
         if (shown?.Bitmap is { } bitmap && CurrentSize(bitmap) is { } size)
         {
             if (!ReferenceEquals(WholePhoto.Source, bitmap)) WholePhoto.Source = bitmap;
+            // The thumbnail is 4:3 with black bands: cropped evenly to fill the photo's shape, as in the strip.
+            WholePhoto.Stretch = ReferenceEquals(shown, images.Get(current, ImageLevel.Thumbnail)) ? Stretch.UniformToFill : Stretch.Fill;
             Note.Visibility = Visibility.Collapsed;
             // Laid out explicitly, in whole screen pixels, so the marker layer can be given exactly the same rectangle.
             double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX, aspect = (double)size.Width / size.Height;
