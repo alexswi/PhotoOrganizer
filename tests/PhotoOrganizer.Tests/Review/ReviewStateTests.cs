@@ -169,14 +169,26 @@ public class ReviewStateTests
     }
 
     [Fact]
-    public void Previous_sequence_inside_a_sequence_goes_back_to_its_first_frame()
+    public void Previous_sequence_inside_a_sequence_goes_straight_to_the_first_frame_of_the_sequence_before()
     {
         var review = Review(start: 7);
 
         review.PreviousSequence();
 
-        Assert.Equal(6, review.CurrentPhoto.Id);
-        Assert.Equal(2, review.CurrentSequenceIndex);
+        Assert.Equal(4, review.CurrentPhoto.Id);
+        Assert.Equal(1, review.CurrentSequenceIndex);
+    }
+
+    [Fact]
+    public void Previous_sequence_in_the_first_sequence_does_nothing()
+    {
+        var review = Review(start: 2);
+        var changes = CountChanges(review);
+
+        review.PreviousSequence();
+
+        Assert.Equal(3, review.CurrentPhoto.Id);
+        Assert.Equal(0, changes());
     }
 
     [Fact]
