@@ -125,6 +125,20 @@ public class RecheckSourcesTests : IDisposable
     }
 
     [Fact]
+    public void A_cancelled_check_drops_no_copy()
+    {
+        t.Photo("card/1.CR3", "2025-08-12 10:00:00");
+        t.Photo("card/2.CR3", "2025-08-12 11:00:00");
+        t.Library.Scan(t.PathOf("card"));
+        File.Delete(t.PathOf("card/1.CR3"));
+
+        Assert.ThrowsAny<OperationCanceledException>(() => t.Reopen().RecheckSources(new CancellationToken(canceled: true)));
+
+        Assert.Equal(2, t.Library.Totals().Files);
+        Assert.Null(t.Library.LastSourceCheck());
+    }
+
+    [Fact]
     public void Nothing_watches_the_disk_after_the_check_on_start()
     {
         t.Photo("card/1.CR3", "2025-08-12 10:00:00");

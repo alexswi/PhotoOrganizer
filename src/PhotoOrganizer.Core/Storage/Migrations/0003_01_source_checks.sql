@@ -12,7 +12,7 @@ CREATE TABLE source_checks (
 
 -- The Sources a check could not find (a card not in the reader). Their Copies were kept.
 CREATE TABLE source_check_not_connected (
-    check_id   INTEGER NOT NULL REFERENCES source_checks(id),
-    source_id  INTEGER NOT NULL REFERENCES sources(id),
+    check_id   INTEGER NOT NULL REFERENCES source_checks(id) ON DELETE CASCADE,
+    source_id  INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,  -- a removed Source drops out of old checks
     PRIMARY KEY (check_id, source_id)
 );
