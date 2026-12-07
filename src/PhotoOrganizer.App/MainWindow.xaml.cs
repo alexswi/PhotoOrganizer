@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Microsoft.Win32;
+using PhotoOrganizer.App.Review;
 using PhotoOrganizer.Core;
 
 namespace PhotoOrganizer.App;
@@ -15,14 +16,15 @@ public partial class MainWindow : Window
     readonly PhotoLibrary library;
     readonly string? folderToScan;
 
-    sealed record SessionRow(string DateText, string CountText);
+    sealed record SessionRow(SessionSummary Session, string DateText, string CountText);
 
     internal MainWindow(PhotoLibrary library, string? folderToScan)
     {
         this.library = library;
         this.folderToScan = folderToScan;
         InitializeComponent();
-        SourceInitialized += (_, _) => Monitors.FillWidest(this);
+        SourceInitialized += (_, _) => Monitors.Fill(this, library.LastMonitor);
+        Closing += (_, _) => library.LastMonitor = Monitors.Current(this) ?? library.LastMonitor;
         Loaded += async (_, _) =>
         {
             Activate();
@@ -30,6 +32,7 @@ public partial class MainWindow : Window
         };
         KeyDown += OnKey;   // bubbling, so a later screen can take Esc first
         KeyBarEntry("Choose a session", "↑", "↓");
+        KeyBarEntry("Review", "Enter");
         KeyBarEntry("Quit", "Esc");
     }
 
@@ -70,7 +73,7 @@ public partial class MainWindow : Window
     {
         var sessions = library.ListSessions();
         Summary.Text = string.Create(CultureInfo.InvariantCulture, $"{sessions.Sum(s => s.PhotoCount):N0} photos in {sessions.Count:N0} sessions");
-        SessionList.ItemsSource = sessions.Select(s => new SessionRow(
+        SessionList.ItemsSource = sessions.Select(s => new SessionRow(s,
             s.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             s.PhotoCount == 1 ? "1 photo" : string.Create(CultureInfo.InvariantCulture, $"{s.PhotoCount:N0} photos"))).ToList();
         if (sessions.Count == 0)
@@ -99,6 +102,25 @@ public partial class MainWindow : Window
             Close();
             e.Handled = true;
         }
+        else if (e.Key == Key.Enter && SessionList.SelectedItem is SessionRow row)
+        {
+            OpenReview(row.Session);
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>Opens the review of a Session over the list. Esc in the review comes back to the list as it was.</summary>
+    void OpenReview(SessionSummary session)
+    {
+        var review = new ReviewScreen(library.OpenReview(session.Id));
+        review.Closed += (_, _) =>
+        {
+            ScreenOnTop.Content = null;
+            ScreenOnTop.Visibility = Visibility.Collapsed;
+            (SessionList.ItemContainerGenerator.ContainerFromItem(SessionList.SelectedItem) as ListBoxItem)?.Focus();
+        };
+        ScreenOnTop.Content = review;
+        ScreenOnTop.Visibility = Visibility.Visible;
     }
 
     void KeyBarEntry(string action, params string[] keys)

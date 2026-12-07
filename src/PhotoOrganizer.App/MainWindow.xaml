@@ -73,5 +73,8 @@
         <Border Grid.Row="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="28,0">
             <StackPanel x:Name="KeyBar" Orientation="Horizontal" VerticalAlignment="Center" />
         </Border>
+
+        <!-- A screen opened from the list (the review) covers the whole window; the list stays as it was underneath. -->
+        <ContentControl x:Name="ScreenOnTop" Grid.Row="0" Grid.RowSpan="3" Focusable="False" Visibility="Collapsed" />
     </Grid>
 </Window>

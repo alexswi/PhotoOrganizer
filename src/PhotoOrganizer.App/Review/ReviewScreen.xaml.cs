@@ -1,0 +1,229 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using PhotoOrganizer.Core.Review;
+
+namespace PhotoOrganizer.App.Review;
+
+/// <summary>
+/// The review screen. Thin: every key is one call on <see cref="ReviewState"/>, and the screen redraws when it changes.
+/// While it is open it takes every key, so nothing reaches the Session list underneath.
+/// </summary>
+public partial class ReviewScreen : UserControl
+{
+    // The whole photo is decoded from the full-size JPEG only when it is shown larger than the preview's long edge.
+    const int PreviewLongEdge = 1700;
+    const double TileWidth = 196, TileHeight = 131, TileGap = 10;
+
+    readonly ReviewState review;
+    readonly ReviewImages images;
+    readonly List<Tile> tiles = [];
+    int stripSequence = -1;
+
+    sealed record Tile(int Index, Border Outline, Image Image);
+
+    /// <summary>Raised when the photographer leaves the review (Esc).</summary>
+    public event EventHandler? Closed;
+
+    public ReviewScreen(ReviewState review)
+    {
+        this.review = review;
+        images = new ReviewImages(review);
+        InitializeComponent();
+
+        AddKey("Previous", "F1");
+        AddKey("Next", "F2");
+        AddKey("Sequence", "F7", "F8");
+        AddKey("Sessions", "Esc");
+
+        review.Changed += (_, _) => Show();
+        images.Loaded += OnImageLoaded;
+        PreviewKeyDown += OnKey;
+        Loaded += (_, _) =>
+        {
+            Keyboard.Focus(this);
+            Show();
+        };
+        PhotoArea.SizeChanged += (_, _) => Show();
+    }
+
+    void OnKey(object sender, KeyEventArgs e)
+    {
+        // Alt combinations (Alt+F4) are left to Windows; F10 also arrives as Key.System and is for #10's Finish.
+        if (e.Key == Key.System) return;
+        switch (e.Key)
+        {
+            case Key.F1 or Key.Up: review.PreviousPhoto(); break;
+            case Key.F2 or Key.Down: review.NextPhoto(); break;
+            case Key.F7 or Key.Left: review.PreviousSequence(); break;
+            case Key.F8 or Key.Right: review.NextSequence(); break;
+            case Key.Escape:
+                images.Stop();
+                Closed?.Invoke(this, EventArgs.Empty);
+                break;
+        }
+        // Every other key is swallowed too, so Tab or an arrow never moves the Session list underneath.
+        e.Handled = true;
+    }
+
+    /// <summary>Redraws everything that depends on the current Photo and asks for the images it needs.</summary>
+    void Show()
+    {
+        if (!IsLoaded) return;
+        var photo = review.CurrentPhoto;
+        var sequence = review.CurrentSequence;
+
+        SessionTitle.Text = SessionTitleOf(review.Session);
+        Position.Text = string.Create(CultureInfo.InvariantCulture, $"Photo {review.PositionInSequence} of {sequence.Count}");
+        FileName.Text = photo.FileName ?? "no file left";
+        CaptureTime.Text = photo.CaptureTime.ToString("HH:mm:ss.ff", CultureInfo.InvariantCulture);
+
+        SequenceNumber.Text = string.Create(CultureInfo.InvariantCulture, $"Sequence {review.CurrentSequenceIndex + 1}");
+        SequenceTotal.Text = string.Create(CultureInfo.InvariantCulture, $" of {review.Sequences.Count}");
+        var span = review.Photos[sequence.End - 1].CaptureTime - review.Photos[sequence.Start].CaptureTime;
+        SequenceSpan.Text = sequence.Count == 1
+            ? "1 photo"
+            : string.Create(CultureInfo.InvariantCulture, $"{sequence.Count} photos in {span.TotalSeconds:0.00} s");
+
+        ShowStrip();
+        images.FitEdge = FitEdge();
+        images.Refresh(sharpen: images.FitEdge > PreviewLongEdge);
+        ShowWholePhoto();
+    }
+
+    static string SessionTitleOf(Core.SessionSummary session)
+    {
+        var date = session.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return string.IsNullOrWhiteSpace(session.Name) ? date : $"{date} {session.Name}";
+    }
+
+    /// <summary>The long edge, in physical pixels, of a landscape photo shown whole in the photo area.</summary>
+    int FitEdge()
+    {
+        var scale = VisualTreeHelper.GetDpi(this);
+        double width = PhotoArea.ActualWidth * scale.DpiScaleX, height = PhotoArea.ActualHeight * scale.DpiScaleY;
+        var full = review.CurrentPhoto.Copies.FirstOrDefault()?.FullSize;
+        double aspect = full is { Width: > 0, Height: > 0 } f ? (double)f.Width / f.Height : 1.5;
+        return (int)Math.Round(Math.Min(width, height * aspect));
+    }
+
+    void ShowWholePhoto()
+    {
+        int current = review.Current;
+        // The sharper image if it is there, else the preview at once, else whatever is decoded.
+        var shown = images.Get(current, ImageLevel.Fit) is { Bitmap: not null } fit ? fit
+            : images.Get(current, ImageLevel.Preview) ?? images.Get(current, ImageLevel.Fit) ?? images.Get(current, ImageLevel.Thumbnail);
+        if (shown?.Bitmap is { } bitmap)
+        {
+            if (!ReferenceEquals(WholePhoto.Source, bitmap)) WholePhoto.Source = bitmap;
+            Note.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            WholePhoto.Source = null;
+            Note.Text = shown?.Problem is { } problem ? $"This photo can't be shown.\n{problem}" : "";
+            Note.Visibility = shown?.Problem != null ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    void ShowStrip()
+    {
+        var sequence = review.CurrentSequence;
+        if (review.CurrentSequenceIndex != stripSequence)
+        {
+            stripSequence = review.CurrentSequenceIndex;
+            Strip.Children.Clear();
+            tiles.Clear();
+            for (int i = sequence.Start; i < sequence.End; i++) Strip.Children.Add(NewTile(i, i - sequence.Start + 1));
+        }
+        var amber = (Brush)FindResource("Amber");
+        foreach (var tile in tiles)
+            tile.Outline.BorderBrush = tile.Index == review.Current ? amber : Brushes.Transparent;
+
+        // Keep the current frame in the middle of the strip.
+        double extent = TileHeight + TileGap;
+        StripScroller.UpdateLayout();
+        StripScroller.ScrollToVerticalOffset((review.Current - sequence.Start) * extent + extent / 2 - StripScroller.ViewportHeight / 2);
+    }
+
+    FrameworkElement NewTile(int index, int number)
+    {
+        var image = new Image { Stretch = Stretch.UniformToFill };
+        var photo = new Border
+        {
+            Width = TileWidth,
+            Height = TileHeight,
+            CornerRadius = new CornerRadius(4),
+            Background = (Brush)FindResource("PhotoBackdrop"),
+            ClipToBounds = true,
+            Child = new Grid
+            {
+                Children =
+                {
+                    image,
+                    new Border
+                    {
+                        HorizontalAlignment = HorizontalAlignment.Left,
+                        VerticalAlignment = VerticalAlignment.Bottom,
+                        Margin = new Thickness(6),
+                        Padding = new Thickness(6, 2, 6, 2),
+                        CornerRadius = new CornerRadius(4),
+                        Background = (Brush)FindResource("MarkBackdrop"),
+                        Child = new TextBlock
+                        {
+                            Text = number.ToString(CultureInfo.InvariantCulture),
+                            FontFamily = (FontFamily)FindResource("Mono"),
+                            FontSize = 12,
+                            Foreground = (Brush)FindResource("Text"),
+                        },
+                    },
+                },
+            },
+        };
+        // The amber outline sits 2 px outside the thumbnail, as drawn.
+        var outline = new Border { BorderThickness = new Thickness(4), CornerRadius = new CornerRadius(6), Margin = new Thickness(-6), IsHitTestVisible = false };
+        var tile = new Grid { Margin = new Thickness(0, 0, 0, TileGap), Cursor = Cursors.Hand, Children = { photo, outline } };
+        tile.MouseLeftButtonDown += (_, _) => review.GoTo(index);
+        tiles.Add(new Tile(index, outline, image));
+        SetThumbnail(index);
+        return tile;
+    }
+
+    void SetThumbnail(int index)
+    {
+        if (images.Get(index, ImageLevel.Thumbnail)?.Bitmap is not { } bitmap) return;
+        foreach (var tile in tiles.Where(t => t.Index == index))
+        {
+            // Portrait thumbnails are shown whole; landscape ones fill the tile.
+            tile.Image.Stretch = bitmap.PixelHeight > bitmap.PixelWidth ? Stretch.Uniform : Stretch.UniformToFill;
+            tile.Image.Source = bitmap;
+        }
+    }
+
+    void OnImageLoaded(ImageRequest request, DecodedImage image)
+    {
+        if (request.Level == ImageLevel.Thumbnail) SetThumbnail(request.Index);
+        if (request.Index == review.Current) ShowWholePhoto();
+    }
+
+    void AddKey(string action, params string[] keys)
+    {
+        var entry = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        foreach (var key in keys)
+            entry.Children.Add(new Border
+            {
+                Style = (Style)FindResource("KeyCap"),
+                Child = new TextBlock { Text = key, Style = (Style)FindResource("KeyCapText") },
+            });
+        entry.Children.Add(new TextBlock
+        {
+            Text = action,
+            Margin = new Thickness(4, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = (Brush)FindResource("TextSecondary"),
+        });
+        KeyBar.Children.Add(entry);
+    }
+}
