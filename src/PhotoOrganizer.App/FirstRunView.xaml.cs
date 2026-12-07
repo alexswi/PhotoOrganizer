@@ -184,7 +184,7 @@ public partial class FirstRunView : UserControl
     {
         var dialog = new OpenFolderDialog { Title = "Choose the output folder: each session becomes one subfolder of it" };
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-        library!.SetOutputFolder(dialog.FolderName);
+        library!.SetOutputFolder(LongPaths.Expand(dialog.FolderName));
         Refresh();
         ScanButton.Focus();
     }
@@ -193,8 +193,9 @@ public partial class FirstRunView : UserControl
     {
         var dialog = new OpenFolderDialog { Title = "Choose a folder to scan" };
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-        library!.AddSource(dialog.FolderName);
-        unticked.Remove(dialog.FolderName);
+        var folder = LongPaths.Expand(dialog.FolderName);
+        library!.AddSource(folder);
+        unticked.Remove(folder);
         Refresh();
     }
 

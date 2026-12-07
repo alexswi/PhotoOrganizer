@@ -15,8 +15,8 @@ public partial class App : Application
         {
             options = StartupOptions.Parse(e.Args, Environment.GetEnvironmentVariable);
             library = PhotoLibrary.Open(options.DataDirectory, recycleBin: new WindowsRecycleBin());
-            if (options.OutputFolder != null && library.OutputFolder == null) library.SetOutputFolder(options.OutputFolder);
-            if (options.FolderToScan != null) library.AddSource(options.FolderToScan);
+            if (options.OutputFolder != null && library.OutputFolder == null) library.SetOutputFolder(LongPaths.Expand(options.OutputFolder));
+            if (options.FolderToScan != null) library.AddSource(LongPaths.Expand(options.FolderToScan));
         }
         catch (Exception ex)
         {
