@@ -4,21 +4,29 @@ namespace PhotoOrganizer.Core.Review;
 
 /// <summary>
 /// Everything the review screen shows that is not pixels: the Session's Photos in capture order, its Sequences,
-/// the current Photo and the direction of travel. No screen code: every key of the review is one call here,
-/// and the screen redraws on <see cref="Changed"/>.
+/// the current Photo, the direction of travel and the decision on every Photo. No screen code: every key of the
+/// review is one call here, and the screen redraws on <see cref="Changed"/>.
 /// </summary>
 /// <remarks>
 /// Not thread-safe: the screen calls it from its own thread only.
 /// Calls that change nothing (a step past either end of the Session) do not raise <see cref="Changed"/>.
+/// Every decision goes through one path (<c>Apply</c>) as a <see cref="DecisionAction"/>, saved to the
+/// <see cref="IReviewStore"/> before it is shown; the current Photo is saved on every move.
 /// </remarks>
 public sealed class ReviewState
 {
     readonly int[] sequenceOf;   // Sequence index of each Photo
+    readonly Decision[] decisions;   // decision on each Photo, by position
+    readonly IReviewStore? store;
 
     /// <param name="session">The Session under review.</param>
     /// <param name="photos">Its Photos, in any order; they are put in capture order here.</param>
     /// <param name="start">Position of the Photo to open on; brought inside the Session if outside.</param>
-    public ReviewState(SessionSummary session, IEnumerable<ReviewPhoto> photos, int start = 0)
+    /// <param name="decisions">The decisions already made, by Photo id; a Photo not in it is Undecided.</param>
+    /// <param name="store">Saves every decision and move as it is made; without one they are kept in memory only.</param>
+    /// <param name="startPhoto">Id of the Photo to open on, in place of <paramref name="start"/>; ignored if it is not in the Session.</param>
+    public ReviewState(SessionSummary session, IEnumerable<ReviewPhoto> photos, int start = 0,
+        IReadOnlyDictionary<long, Decision>? decisions = null, IReviewStore? store = null, long? startPhoto = null)
     {
         Session = session;
         // Ties in capture time are broken by Photo id, so the order is the same every time the Session is opened.
@@ -28,7 +36,9 @@ public sealed class ReviewState
         sequenceOf = new int[Photos.Count];
         for (int s = 0; s < Sequences.Count; s++)
             for (int i = Sequences[s].Start; i < Sequences[s].End; i++) sequenceOf[i] = s;
-        Current = Math.Clamp(start, 0, Photos.Count - 1);
+        this.decisions = Photos.Select(p => decisions?.GetValueOrDefault(p.Id) ?? Decision.Undecided).ToArray();
+        this.store = store;
+        Current = startPhoto is { } id && IndexOf(id) is >= 0 and var at ? at : Math.Clamp(start, 0, Photos.Count - 1);
     }
 
     public SessionSummary Session { get; }
@@ -58,6 +68,15 @@ public sealed class ReviewState
     /// state replaces this one (a split), <see cref="Loupe.CarryOver"/> keeps the spot.
     /// </summary>
     public Loupe Loupe { get; } = new();
+
+    /// <summary>The decision on the Photo at <paramref name="index"/> in <see cref="Photos"/>.</summary>
+    public Decision DecisionOf(int index) => decisions[index];
+
+    public Decision CurrentDecision => decisions[Current];
+
+    /// <summary>The Session's counts of Kept, Rejected and Undecided Photos, as the bottom bar shows them.</summary>
+    public DecisionCounts Counts => new(
+        decisions.Count(d => d == Decision.Kept), decisions.Count(d => d == Decision.Rejected), decisions.Count(d => d == Decision.Undecided));
 
     /// <summary>Raised after every call that changed what the screen shows.</summary>
     public event EventHandler? Changed;
@@ -90,8 +109,60 @@ public sealed class ReviewState
     public void GoTo(int index)
     {
         if (index < 0 || index >= Photos.Count || index == Current) return;
-        Direction = Math.Sign(index - Current);
-        Current = index;
+        store?.SavePosition(Photos[index].Id);
+        MoveTo(index);
         Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>F3. Marks the current Photo Kept and goes to the next Photo, into the next Sequence after its last one.</summary>
+    public void Keep() => DecideCurrent(Decision.Kept);
+
+    /// <summary>F4. Marks the current Photo Rejected and goes to the next Photo, into the next Sequence after its last one.</summary>
+    public void Reject() => DecideCurrent(Decision.Rejected);
+
+    /// <summary>
+    /// The current Photo gets <paramref name="decision"/>, then the review moves on to the next Photo (on the last
+    /// Photo of the Session it stays). Pressing the key of the decision a Photo already has only moves on.
+    /// </summary>
+    void DecideCurrent(Decision decision)
+    {
+        int next = Math.Min(Current + 1, Photos.Count - 1);
+        var action = new DecisionAction(CurrentPhoto.Id, [new DecisionChange(CurrentPhoto.Id, decisions[Current], decision)]);
+        if (!Apply(action, then: next))
+        {
+            if (next == Current) return;
+            store?.SavePosition(Photos[next].Id);
+        }
+        MoveTo(next);
+        Direction = +1;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// The one way decisions change: the action and the Photo the review goes to <paramref name="then"/> are saved
+    /// first, then the decisions are set here; the caller moves and raises <see cref="Changed"/>. Changes that leave
+    /// a decision as it was are dropped; when none is left nothing is saved and false is returned.
+    /// </summary>
+    bool Apply(DecisionAction action, int then)
+    {
+        var changes = action.Changes.Where(c => c.From != c.To).ToList();
+        if (changes.Count == 0) return false;
+        store?.SaveDecisions(action with { Changes = changes }, Photos[then].Id);
+        foreach (var change in changes) decisions[IndexOf(change.PhotoId)] = change.To;
+        return true;
+    }
+
+    void MoveTo(int index)
+    {
+        if (index != Current) Direction = Math.Sign(index - Current);
+        Current = index;
+    }
+
+    /// <summary>Position in <see cref="Photos"/> of the Photo with this id, or -1 if it is not in the Session.</summary>
+    public int IndexOf(long photoId)
+    {
+        for (int i = 0; i < Photos.Count; i++)
+            if (Photos[i].Id == photoId) return i;
+        return -1;
     }
 }

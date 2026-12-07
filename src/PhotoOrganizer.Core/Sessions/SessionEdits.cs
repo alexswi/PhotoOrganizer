@@ -33,9 +33,24 @@ sealed class SessionEdits(SqliteConnection db)
         var newSession = Convert.ToInt64(db.Scalar(tx, "INSERT INTO sessions (name, proposed_day) VALUES (NULL, NULL) RETURNING id"));
         foreach (var id in cut.Move)
             db.Execute(tx, "UPDATE photos SET session_id = $session WHERE id = $id", ("$session", newSession), ("$id", id));
+        MoveReviewPosition(tx, sessionId, newSession, cut, developed);
         MarkTouched(tx, sessionId);
         tx.Commit();
         return newSession;
+    }
+
+    /// <summary>
+    /// The remembered review position (#9) follows its Photo: if that Photo moved, the new Session opens on it and
+    /// the original Session, whose Photos up to the cut were already gone through, opens on its last Photo offered for
+    /// review (there is one: a split that would leave none is refused above).
+    /// </summary>
+    void MoveReviewPosition(SqliteTransaction tx, long sessionId, long newSession, SessionCut<long> cut, HashSet<long> developed)
+    {
+        if (db.Scalar(tx, "SELECT review_photo_id FROM sessions WHERE id = $id", ("$id", sessionId)) is not { } remembered
+            || !cut.Move.Contains(Convert.ToInt64(remembered))) return;
+        db.Execute(tx, "UPDATE sessions SET review_photo_id = $photo WHERE id = $id", ("$photo", remembered), ("$id", newSession));
+        db.Execute(tx, "UPDATE sessions SET review_photo_id = $photo WHERE id = $id",
+            ("$photo", cut.Stay.Last(id => !developed.Contains(id))), ("$id", sessionId));
     }
 
     /// <summary>

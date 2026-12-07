@@ -14,8 +14,11 @@
     <SolidColorBrush x:Key="TextTertiary" Color="#A3A5A8" />
     <SolidColorBrush x:Key="Amber" Color="#F0B341" />
     <SolidColorBrush x:Key="Kept" Color="#7AD39A" />
+    <SolidColorBrush x:Key="KeptInk" Color="#12301D" />
     <SolidColorBrush x:Key="RejectedFill" Color="#B8443A" />
     <SolidColorBrush x:Key="RejectedText" Color="#F08A80" />
+    <SolidColorBrush x:Key="RejectKeyCapBorder" Color="#E0685C" />
+    <SolidColorBrush x:Key="UndecidedTrack" Color="#3A3C40" />
     <SolidColorBrush x:Key="KeyCapBorder" Color="#55585E" />
     <SolidColorBrush x:Key="PhotoBackdrop" Color="#111111" />
     <SolidColorBrush x:Key="MarkBackdrop" Color="#C7111111" />

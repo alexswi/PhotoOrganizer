@@ -27,7 +27,11 @@ public partial class ReviewScreen : UserControl
     readonly List<Tile> tiles = [];
     int stripSequence = -1;
 
-    sealed record Tile(int Index, Border Outline, Border Picture);
+    sealed record Tile(int Index, Border Outline, Border Picture, Border Mark, System.Windows.Shapes.Path MarkSymbol);
+
+    // The marks drawn in the look-and-feel prototype, in a 14 px box.
+    static readonly Geometry Tick = Geometry.Parse("M2.5 7.5l3 3 6-7");
+    static readonly Geometry Cross = Geometry.Parse("M3.5 3.5l7 7M10.5 3.5l-7 7");
 
     /// <summary>Raised when the photographer leaves the review (Esc).</summary>
     public event EventHandler? Closed;
@@ -51,6 +55,8 @@ public partial class ReviewScreen : UserControl
 
         AddKey("Previous", "F1");
         AddKey("Next", "F2");
+        ColourCap(AddKey("Keep", "F3"), "Kept", "Kept");
+        ColourCap(AddKey("Reject", "F4"), "RejectKeyCapBorder", "RejectedText");
         AddKey("Zoom", "F6");
         AddKey("Sequence", "F7", "F8");
         AddKey("Split here", "X");
@@ -104,6 +110,9 @@ public partial class ReviewScreen : UserControl
         {
             case Key.F1 or Key.Up: review.PreviousPhoto(); break;
             case Key.F2 or Key.Down: review.NextPhoto(); break;
+            // A held F3/F4 decides once: auto-repeat would mark a run of Photos the photographer never looked at.
+            case Key.F3: if (!e.IsRepeat) review.Keep(); break;
+            case Key.F4: if (!e.IsRepeat) review.Reject(); break;
             case Key.F6: review.Loupe.ToggleZoom(); break;
             case Key.F7 or Key.Left: review.PreviousSequence(); break;
             case Key.F8 or Key.Right: review.NextSequence(); break;
@@ -129,6 +138,10 @@ public partial class ReviewScreen : UserControl
         Position.Text = string.Create(CultureInfo.InvariantCulture, $"Photo {review.PositionInSequence} of {sequence.Count}");
         FileName.Text = photo.FileName ?? "no file left";
         CaptureTime.Text = photo.CaptureTime.ToString("HH:mm:ss.ff", CultureInfo.InvariantCulture);
+        var counts = review.Counts;
+        Counts.Text = string.Create(CultureInfo.InvariantCulture, $"{counts.Kept:N0} kept · {counts.Rejected:N0} rejected · {counts.Undecided:N0} undecided");
+        ShowDecision();
+        Progress.Show(review);
 
         SequenceNumber.Text = string.Create(CultureInfo.InvariantCulture, $"Sequence {review.CurrentSequenceIndex + 1}");
         SequenceTotal.Text = string.Create(CultureInfo.InvariantCulture, $" of {review.Sequences.Count}");
@@ -143,6 +156,19 @@ public partial class ReviewScreen : UserControl
         images.Refresh(sharpen: images.FitEdge > PreviewLongEdge, everyPixel: true);
         ShowWholePhoto();
         ShowLoupe();
+    }
+
+    /// <summary>The badge on the whole Photo, and a Rejected Photo drawn dimmed.</summary>
+    void ShowDecision()
+    {
+        var decision = review.CurrentDecision;
+        (DecisionText.Text, DecisionBadge.Background, DecisionText.Foreground, DecisionText.FontWeight) = decision switch
+        {
+            Decision.Kept => ("Kept", (Brush)FindResource("Kept"), (Brush)FindResource("KeptInk"), FontWeights.SemiBold),
+            Decision.Rejected => ("Rejected", (Brush)FindResource("RejectedFill"), Brushes.White, FontWeights.SemiBold),
+            _ => ("Undecided", (Brush)FindResource("MarkBackdrop"), (Brush)FindResource("TextSecondary"), FontWeights.Medium),
+        };
+        WholePhoto.Opacity = decision == Decision.Rejected ? 0.55 : 1;
     }
 
     static string SessionTitleOf(Core.SessionSummary session)
@@ -256,7 +282,10 @@ public partial class ReviewScreen : UserControl
         }
         var amber = (Brush)FindResource("Amber");
         foreach (var tile in tiles)
+        {
             tile.Outline.BorderBrush = tile.Index == review.Current ? amber : Brushes.Transparent;
+            ShowMark(tile);
+        }
 
         // Keep the current frame in the middle of the strip.
         double extent = TileHeight + TileGap;
@@ -300,11 +329,51 @@ public partial class ReviewScreen : UserControl
         };
         // The amber outline sits 2 px outside the thumbnail, as drawn.
         var outline = new Border { BorderThickness = new Thickness(4), CornerRadius = new CornerRadius(6), Margin = new Thickness(-6), IsHitTestVisible = false };
-        var tile = new Grid { Margin = new Thickness(0, 0, 0, TileGap), Cursor = Cursors.Hand, Children = { photo, outline } };
+        // Kept / Rejected mark, top right; it is not dimmed with a Rejected thumbnail.
+        var symbol = new System.Windows.Shapes.Path
+        {
+            Width = 14,
+            Height = 14,
+            StrokeThickness = 2.2,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+        };
+        var mark = new Border
+        {
+            Width = 24,
+            Height = 24,
+            CornerRadius = new CornerRadius(12),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(6),
+            Child = symbol,
+        };
+        var tile = new Grid { Margin = new Thickness(0, 0, 0, TileGap), Cursor = Cursors.Hand, Children = { photo, mark, outline } };
         tile.MouseLeftButtonDown += (_, _) => review.GoTo(index);
-        tiles.Add(new Tile(index, outline, picture));
+        tiles.Add(new Tile(index, outline, picture, mark, symbol));
         SetThumbnail(index);
         return tile;
+    }
+
+    /// <summary>A green tick for Kept; a red cross and a dimmed thumbnail for Rejected; nothing for Undecided.</summary>
+    void ShowMark(Tile tile)
+    {
+        var decision = review.DecisionOf(tile.Index);
+        tile.Mark.Visibility = decision == Decision.Undecided ? Visibility.Collapsed : Visibility.Visible;
+        tile.Picture.Opacity = decision == Decision.Rejected ? 0.35 : 1;
+        if (decision == Decision.Kept)
+        {
+            tile.Mark.Background = (Brush)FindResource("Kept");
+            tile.MarkSymbol.Data = Tick;
+            tile.MarkSymbol.Stroke = (Brush)FindResource("KeptInk");
+        }
+        else if (decision == Decision.Rejected)
+        {
+            tile.Mark.Background = (Brush)FindResource("RejectedFill");
+            tile.MarkSymbol.Data = Cross;
+            tile.MarkSymbol.Stroke = Brushes.White;
+        }
     }
 
     void SetThumbnail(int index)
@@ -328,7 +397,7 @@ public partial class ReviewScreen : UserControl
         ShowLoupe();
     }
 
-    void AddKey(string action, params string[] keys)
+    StackPanel AddKey(string action, params string[] keys)
     {
         var entry = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         foreach (var key in keys)
@@ -345,5 +414,14 @@ public partial class ReviewScreen : UserControl
             Foreground = (Brush)FindResource("TextSecondary"),
         });
         KeyBar.Children.Add(entry);
+        return entry;
+    }
+
+    /// <summary>Gives the first key cap of a key bar entry its own border and text colour (F3 green, F4 red).</summary>
+    void ColourCap(StackPanel entry, string border, string text)
+    {
+        var cap = (Border)entry.Children[0];
+        cap.BorderBrush = (Brush)FindResource(border);
+        ((TextBlock)cap.Child).Foreground = (Brush)FindResource(text);
     }
 }

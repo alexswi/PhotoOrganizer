@@ -261,9 +261,10 @@ public sealed class PhotoLibrary : IDisposable
 
     /// <summary>
     /// Opens a Session for review: the Photos it offers (not the Developed ones) in capture order, split into Sequences,
-    /// on its first Photo.
-    /// The result is a snapshot that needs nothing more from the library, so the review can read image files
-    /// from other threads while the library stays on the screen's thread.
+    /// with their decisions, on the Photo where the review of this Session was last left (its first Photo if never
+    /// reviewed, or if that Photo is no longer offered in it). Every decision and move in the review is saved to this
+    /// library as it is made, on the screen's thread; the Photos and Copies are a snapshot, so the review can read image
+    /// files from other threads.
     /// </summary>
     /// <exception cref="KeyNotFoundException">There is no Session with this id, or it offers no Photo for review.</exception>
     public ReviewState OpenReview(long sessionId)
@@ -272,8 +273,9 @@ public sealed class PhotoLibrary : IDisposable
             ?? throw new KeyNotFoundException($"There is no Session {sessionId}.");
         var sources = ListSources().Select(s => s.Path).ToList();
         var photos = new Dictionary<long, (DateTime Time, Camera Camera, int Orientation, List<PhotoCopy> Copies)>();
+        var decisions = new Dictionary<long, Decision>();
         foreach (var row in db.Query(null, """
-            SELECT p.id, p.capture_time, p.camera_model, p.camera_serial, p.orientation,
+            SELECT p.id, p.capture_time, p.camera_model, p.camera_serial, p.orientation, p.state,
                    c.path, c.thumb_offset, c.thumb_length, c.thumb_width, c.thumb_height,
                    c.preview_offset, c.preview_length, c.preview_width, c.preview_height,
                    c.full_offset, c.full_length, c.full_width, c.full_height
@@ -283,17 +285,20 @@ public sealed class PhotoLibrary : IDisposable
             """,
             r => (Id: r.GetInt64(0), Time: Db.CaptureTimeFromDb(r.GetString(1)),
                   Camera: new Camera(r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3)), Orientation: r.GetInt32(4),
-                  Copy: r.IsDBNull(5) ? null : new PhotoCopy(r.GetString(5),
-                      new EmbeddedJpeg(r.GetInt64(6), r.GetInt32(7), r.GetInt32(8), r.GetInt32(9)),
-                      new EmbeddedJpeg(r.GetInt64(10), r.GetInt32(11), r.GetInt32(12), r.GetInt32(13)),
-                      new EmbeddedJpeg(r.GetInt64(14), r.GetInt32(15), r.GetInt32(16), r.GetInt32(17)),
-                      SourceOf(r.GetString(5), sources))),
+                  Decision: (Decision)r.GetInt32(5),
+                  Copy: r.IsDBNull(6) ? null : new PhotoCopy(r.GetString(6),
+                      new EmbeddedJpeg(r.GetInt64(7), r.GetInt32(8), r.GetInt32(9), r.GetInt32(10)),
+                      new EmbeddedJpeg(r.GetInt64(11), r.GetInt32(12), r.GetInt32(13), r.GetInt32(14)),
+                      new EmbeddedJpeg(r.GetInt64(15), r.GetInt32(16), r.GetInt32(17), r.GetInt32(18)),
+                      SourceOf(r.GetString(6), sources))),
             ("$session", sessionId)))
         {
             if (!photos.TryGetValue(row.Id, out var photo)) photos[row.Id] = photo = (row.Time, row.Camera, row.Orientation, []);
+            decisions[row.Id] = row.Decision;
             if (row.Copy != null) photo.Copies.Add(row.Copy);
         }
-        return new ReviewState(session, photos.Select(p => new ReviewPhoto(p.Key, p.Value.Time, p.Value.Camera, p.Value.Orientation, p.Value.Copies)));
+        return new ReviewState(session, photos.Select(p => new ReviewPhoto(p.Key, p.Value.Time, p.Value.Camera, p.Value.Orientation, p.Value.Copies)),
+            decisions: decisions, store: new LibraryReviewStore(db, sessionId), startPhoto: LibraryReviewStore.PositionOf(db, sessionId));
     }
 
     /// <summary>
