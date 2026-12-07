@@ -44,6 +44,18 @@ public sealed class Loupe
     }
 
     /// <summary>
+    /// Takes the spot and zoom of <paramref name="from"/>: when a new review replaces another (after a split), the
+    /// photographer goes on looking at the same spot.
+    /// </summary>
+    public void CarryOver(Loupe from)
+    {
+        if (from.Spot == Spot && from.Magnification == Magnification) return;
+        Spot = from.Spot;
+        Magnification = from.Magnification;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
     /// The part of a Photo of <paramref name="photoWidth"/>×<paramref name="photoHeight"/> pixels that a view of
     /// <paramref name="viewWidth"/>×<paramref name="viewHeight"/> screen pixels shows at the current zoom. It is centred
     /// on the spot but never runs past the Photo's edges, so near an edge the Photo still fills the view; along a side

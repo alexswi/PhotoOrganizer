@@ -54,10 +54,10 @@ public sealed class ReviewState
     public int PositionInSequence => Current - CurrentSequence.Start + 1;
 
     /// <summary>
-    /// The spot looked at closely and its zoom, the same for every Photo. It raises its own Changed. To keep it when a
-    /// new review state replaces this one, pass it on: <c>new ReviewState(...) { Loupe = old.Loupe }</c>.
+    /// The spot looked at closely and its zoom, the same for every Photo. It raises its own Changed. When a new review
+    /// state replaces this one (a split), <see cref="Loupe.CarryOver"/> keeps the spot.
     /// </summary>
-    public Loupe Loupe { get; init; } = new();
+    public Loupe Loupe { get; } = new();
 
     /// <summary>Raised after every call that changed what the screen shows.</summary>
     public event EventHandler? Changed;

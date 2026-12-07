@@ -46,6 +46,20 @@ public class LoupeTests
     }
 
     [Fact]
+    public void After_a_split_the_new_review_carries_on_with_the_same_spot_and_zoom()
+    {
+        var before = Review();
+        before.Loupe.MoveSpotTo(new PhotoPoint(0.3, 0.6));
+        before.Loupe.ToggleZoom();
+        var after = Review();
+
+        after.Loupe.CarryOver(before.Loupe);
+
+        Assert.Equal(new PhotoPoint(0.3, 0.6), after.Loupe.Spot);
+        Assert.Equal(2, after.Loupe.Magnification);
+    }
+
+    [Fact]
     public void Zoom_switches_between_100_and_200_percent()
     {
         var loupe = new Loupe();
