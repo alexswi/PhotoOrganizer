@@ -30,7 +30,9 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   Never press Scan on real drives in a test launch: tick or `--scan` a temporary folder.
 - In the Session list Enter opens the review of the selected Session, F2 renames it in place (Enter saves, Esc
   cancels), M merges it with the Session below it, F10 opens its Finish summary, S scans the Sources again, W goes
-  back to the drives and folders, and Esc quits (or cancels a running scan). In the review, F1/F2 (or Up/Down) step through the
+  back to the drives and folders, and Esc quits (or cancels a running scan). On a wide monitor a detail pane beside
+  the list follows the selection: totals, the subfolder the Session becomes, where its review stopped, and which
+  folders hold its files (none on a monitor that isn't wide). In the review, F1/F2 (or Up/Down) step through the
   Photos, F3 marks the current Photo Kept and F4 Rejected (both move on to the next Photo; a held key decides once),
   F5 keeps the current Photo and rejects the rest of its Sequence (then goes to the next Sequence), F9 undoes the
   last of these, a whole F5 as one step (press again to walk back; the history lasts until the review is left or the Session is split),
@@ -58,7 +60,7 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   `RecheckSources(progress, ct)` (run on start and by the Scan button), `LastSourceCheck()`, `Totals()`,
   `ListSessions()`, `ListSources()`, `AddSource`/`RemoveSource`, `OutputFolder`/`SetOutputFolder`,
   `IsSkipped`/`SetSkipped`, `OpenReview(sessionId)`, `SplitSession(sessionId, photoId)`, `PlanFinish`/`Finish`,
-  `RenameSession(sessionId, name)`, `MergeWithSessionBelow(sessionId)`, `ListThumbnails(perSession)`, `LastMonitor`,
+  `RenameSession(sessionId, name)`, `MergeWithSessionBelow(sessionId)`, `ListThumbnails(perSession)`, `DetailOf(sessionId)`, `LastMonitor`,
   `ListDevelopedFolders()`/`SetDevelopedFolder`, `IsInDevelopedFolder(path)`, `IsDeveloped(photoId)`. Screens and
   tests call the same operations.
 - **Developed** (`Core/Developed/DevelopedFolders.cs`) is worked out from the Copies when asked, never stored on the
