@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 using PhotoOrganizer.Core.Cr3;
 using PhotoOrganizer.Core.Review;
@@ -75,6 +76,79 @@ public sealed class PhotoLibrary : IDisposable
     /// </summary>
     public ScanResult Scan(string folder, CancellationToken cancellationToken = default) =>
         new Scanner(db).Scan(folder, cancellationToken);
+
+    /// <summary>
+    /// Re-checks every known Source once, as the app does when it starts: new files become Copies (and Photos, placed in
+    /// the Session of their shooting day), files that are gone are no longer Copies (their Photos and everything recorded
+    /// about them stay), and a Source that cannot be found is reported as not connected with its Copies kept.
+    /// Nothing watches the disk afterwards.
+    /// </summary>
+    public SourceCheck RecheckSources(CancellationToken cancellationToken = default)
+    {
+        var scanner = new Scanner(db);
+        int newFiles = 0, newPhotos = 0, gone = 0, unreadable = 0;
+        var notConnected = new List<Source>();
+        foreach (var source in ListSources())
+        {
+            var found = scanner.Recheck(source.Path, cancellationToken);
+            if (!found.Connected) notConnected.Add(source);
+            newFiles += found.NewCopies;
+            newPhotos += found.NewPhotos;
+            gone += found.GoneCopies;
+            unreadable += found.Unreadable;
+        }
+        var check = new SourceCheck(DateTime.UtcNow, newFiles, newPhotos, gone, notConnected, unreadable);
+        Remember(check);
+        return check;
+    }
+
+    void Remember(SourceCheck check)
+    {
+        using var tx = db.BeginTransaction();
+        var id = db.Scalar(tx, """
+            INSERT INTO source_checks (checked_at, new_files, new_photos, files_gone, unreadable_files)
+            VALUES ($at, $new, $photos, $gone, $unreadable)
+            RETURNING id
+            """,
+            ("$at", check.CheckedAtUtc.ToString("O", CultureInfo.InvariantCulture)), ("$new", check.NewFiles),
+            ("$photos", check.NewPhotos), ("$gone", check.FilesGone), ("$unreadable", check.UnreadableFiles));
+        foreach (var source in check.NotConnected)
+            db.Execute(tx, "INSERT INTO source_check_not_connected (check_id, source_id) VALUES ($check, $source)",
+                ("$check", id), ("$source", source.Id));
+        tx.Commit();
+    }
+
+    /// <summary>The last re-check of the Sources, or null if they were never re-checked.</summary>
+    public SourceCheck? LastSourceCheck()
+    {
+        var last = db.Query(null, """
+            SELECT id, checked_at, new_files, new_photos, files_gone, unreadable_files
+            FROM source_checks ORDER BY id DESC LIMIT 1
+            """,
+            r => (Id: r.GetInt64(0),
+                At: DateTime.Parse(r.GetString(1), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+                New: r.GetInt32(2), Photos: r.GetInt32(3), Gone: r.GetInt32(4), Unreadable: r.GetInt32(5)))
+            .SingleOrDefault();
+        if (last.Id == 0) return null;
+        var notConnected = db.Query(null, """
+            SELECT s.id, s.path FROM source_check_not_connected n JOIN sources s ON s.id = n.source_id
+            WHERE n.check_id = $check ORDER BY s.id
+            """,
+            r => new Source(r.GetInt64(0), r.GetString(1)), ("$check", last.Id));
+        return new SourceCheck(last.At, last.New, last.Photos, last.Gone, notConnected, last.Unreadable);
+    }
+
+    /// <summary>How many Photos and Sessions are shown, how many files are known and how many Duplicates are hidden.</summary>
+    public LibraryTotals Totals() => db.Query(null, """
+        SELECT
+            (SELECT COUNT(*) FROM photos WHERE session_id IS NOT NULL),
+            (SELECT COUNT(DISTINCT session_id) FROM photos WHERE session_id IS NOT NULL),
+            (SELECT COUNT(*) FROM copies),
+            (SELECT COUNT(DISTINCT photo_id) FROM copies)
+        """,
+        r => (Photos: r.GetInt32(0), Sessions: r.GetInt32(1), Files: r.GetInt32(2), PhotosWithAFile: r.GetInt32(3)))
+        .Select(c => new LibraryTotals(c.Photos, c.Sessions, c.Files, c.Files - c.PhotosWithAFile))
+        .Single();
 
     /// <summary>The Sessions, newest first.</summary>
     public IReadOnlyList<SessionSummary> ListSessions() => db.Query(null, """

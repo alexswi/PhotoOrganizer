@@ -36,7 +36,8 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--scan 
 | `tests/PhotoOrganizer.Tests` | xUnit tests at the seams the spec names. |
 
 - **`PhotoLibrary`** (`Core/PhotoLibrary.cs`) is the main seam: `Open(dataDirectory)`, `Scan(folder)`,
-  `ListSessions()`, `ListSources()`. Screens and tests call the same operations.
+  `RecheckSources()` (run once on start), `LastSourceCheck()`, `Totals()`, `ListSessions()`, `ListSources()`.
+  Screens and tests call the same operations.
 - **Pure logic** sits in `Core/Grouping` (Sessions now, Sequences later) and is tested directly.
 - **CR3 reading** is `Core/Cr3/Cr3Reader`.
 - **Schema changes** are numbered SQL files in `src/PhotoOrganizer.Core/Storage/Migrations`; see the README there.
