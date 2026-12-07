@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -213,11 +213,11 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        if (finishing is { IsCopying: true })
+        if (finishing is { IsWorking: true })
         {
-            // The library is in use on the copying thread: stop the copy first, then close.
+            // The library is in use on the copying or cleaning-up thread: stop it first, then close.
             closeWhenCopyEnds = true;
-            finishing.CancelCopy();
+            finishing.CancelWork();
             e.Cancel = true;
         }
         else if (scan != null)
@@ -283,7 +283,7 @@ public partial class MainWindow : Window
     /// </summary>
     void RememberMonitor()
     {
-        if (scan == null && finishing is not { IsCopying: true } && Monitors.Current(this) is { } monitor) library.LastMonitor = monitor;
+        if (scan == null && finishing is not { IsWorking: true } && Monitors.Current(this) is { } monitor) library.LastMonitor = monitor;
     }
 
     /// <summary>Fills the Session list and selects <paramref name="select"/>, or the first row.</summary>
@@ -429,13 +429,13 @@ public partial class MainWindow : Window
     /// <summary>The Finish summary on screen, if any.</summary>
     FinishScreen? finishing;
 
-    /// <summary>Set when the window was asked to close during a copy: it closes once the stopped copy has ended.</summary>
+    /// <summary>Set when the window was asked to close during a copy or Clean-up: it closes once that has stopped.</summary>
     bool closeWhenCopyEnds;
 
     /// <summary>
     /// F10: shows the Finish summary of a Session over the list (or over its review). Esc comes back to where F10 was
-    /// pressed: the same review if nothing was copied, a review opened afresh if something was (copied Photos change
-    /// what the review allows), or the list, refreshed.
+    /// pressed: the same review if nothing was copied or cleaned up, a review opened afresh if something was (copied
+    /// Photos change what the review allows, removed files its Copies), or the list, refreshed.
     /// </summary>
     void OpenFinish(SessionSummary session, ReviewScreen? fromReview)
     {
@@ -451,15 +451,15 @@ public partial class MainWindow : Window
         }
         var screen = new FinishScreen(library, plan, fromReview != null ? "Back to the review" : "Back to the sessions");
         finishing = screen;
-        screen.CopyEnded += (_, _) => { if (closeWhenCopyEnds) Close(); };
-        screen.Closed += (_, copied) =>
+        screen.WorkEnded += (_, _) => { if (closeWhenCopyEnds) Close(); };
+        screen.Closed += (_, changed) =>
         {
             finishing = null;
             ScreenOnTop.Content = null;
             ScreenOnTop.Visibility = Visibility.Collapsed;
             ShowSessions(select: session.Id);
             if (fromReview == null) return;
-            if (!copied)
+            if (!changed)
             {
                 ScreenOnTop.Content = fromReview;
                 ScreenOnTop.Visibility = Visibility.Visible;

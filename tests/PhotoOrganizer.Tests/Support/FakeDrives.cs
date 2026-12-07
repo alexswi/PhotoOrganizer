@@ -14,6 +14,10 @@ public sealed class FakeDrives : IDrives
     public void Declare(string folder, bool memoryCard) =>
         declared.Add((Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), memoryCard));
 
+    /// <summary>Stops declaring <paramref name="folder"/> a drive, as if Windows no longer saw it as one.</summary>
+    public void Undeclare(string folder) =>
+        declared.RemoveAll(d => d.Root.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), StringComparison.OrdinalIgnoreCase));
+
     public string RootOf(string path)
     {
         var full = Path.GetFullPath(path);

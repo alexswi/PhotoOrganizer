@@ -9,7 +9,7 @@ namespace PhotoOrganizer.Core.Finish;
 /// <summary>
 /// Works out a <see cref="FinishPlan"/>: reads the library and the output subfolder, writes nothing.
 /// </summary>
-sealed class FinishPlanner(SqliteConnection db, IDrives drives, string outputFolder)
+sealed class FinishPlanner(SqliteConnection db, IDrives drives, DevelopedFolders developed, string outputFolder)
 {
     /// <summary>The kinds of Sidecar: DxO's <c>.dop</c> and the <c>.xmp</c> of Lightroom and others.</summary>
     static readonly string[] SidecarExtensions = [".dop", ".xmp"];
@@ -58,8 +58,8 @@ sealed class FinishPlanner(SqliteConnection db, IDrives drives, string outputFol
                     break;
             }
         }
-        return new FinishPlan(session, counts,
-            new CopyPlan(subfolder, toCopy, alreadyCopied, found, cannotCopy, drives.FreeBytesAt(outputFolder)));
+        var copy = new CopyPlan(subfolder, toCopy, alreadyCopied, found, cannotCopy, drives.FreeBytesAt(outputFolder));
+        return new FinishPlan(session, counts, copy, new CleanUpPlanner(db, drives, developed, outputFolder).Plan(session, photos, copy));
     }
 
     internal sealed record OfferedPhoto(long Id, Decision Decision, long Size, string Fingerprint);
@@ -82,7 +82,7 @@ sealed class FinishPlanner(SqliteConnection db, IDrives drives, string outputFol
     /// after it, either by its base name (<c>065A0041.xmp</c>) or by its whole name (<c>065A0041.CR3.dop</c>, as DxO
     /// writes them).
     /// </summary>
-    static List<string> SidecarsOf(string path)
+    internal static List<string> SidecarsOf(string path)
     {
         var folder = Path.GetDirectoryName(path)!;
         var stems = new[] { Path.GetFileNameWithoutExtension(path), Path.GetFileName(path) };

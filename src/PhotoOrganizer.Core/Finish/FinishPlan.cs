@@ -7,11 +7,13 @@ namespace PhotoOrganizer.Core.Finish;
 /// summary shows that plan, and the same plan is then carried out"). Producing it writes nothing.
 /// </summary>
 /// <remarks>
-/// Each question the summary asks has its part: <see cref="Copy"/> now; Clean-up adds its own part beside it.
+/// Each question the summary asks has its part: <see cref="Copy"/>, then <see cref="CleanUp"/>, which cannot be
+/// answered until the copy has finished. After a copy, work the plan out again: its Clean-up part then compares with the
+/// Copies actually in the Output folder.
 /// </remarks>
 /// <param name="Session">The Session as the list shows it.</param>
 /// <param name="Counts">Its Photos offered for review (not the Developed ones), by decision.</param>
-public sealed record FinishPlan(SessionSummary Session, DecisionCounts Counts, CopyPlan Copy);
+public sealed record FinishPlan(SessionSummary Session, DecisionCounts Counts, CopyPlan Copy, CleanUpPlan CleanUp);
 
 /// <summary>
 /// The copy question: which files are copied where. Carried out by <see cref="PhotoLibrary.Finish"/> exactly as it stands.
