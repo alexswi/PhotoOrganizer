@@ -172,7 +172,8 @@ public sealed class PhotoLibrary : IDisposable
     /// the Session of their shooting day), files that are gone are no longer Copies (their Photos and everything recorded
     /// about them stay), and a Source that cannot be found is reported as not connected with its Copies kept, unless
     /// its drive is connected and ready and not a memory card: then the folder was deleted or moved, and its Copies are
-    /// gone. Nothing watches the disk afterwards.
+    /// gone. A Copy in the Output folder whose file was deleted by hand is gone too, so its Photo is no longer copied
+    /// (nor locked in the review). Nothing watches the disk afterwards.
     /// </summary>
     public SourceCheck RecheckSources(CancellationToken cancellationToken = default) => RecheckSources(progress: null, cancellationToken);
 
@@ -200,6 +201,9 @@ public sealed class PhotoLibrary : IDisposable
             gone += found.GoneCopies;
             unreadable += found.Unreadable;
         }
+        // The Output folder is checked too, Source or not: a Photo dropped from it by hand is no longer copied there.
+        if (OutputFolder is { } output && (Directory.Exists(output) || MissingMeansGone(output, onMemoryCard: false)))
+            gone += scanner.DropMissingCopies(output, cancellationToken);
         scanner.ReportProgress();
         var check = new SourceCheck(DateTime.UtcNow, newFiles, newPhotos, gone, notConnected, unreadable);
         Remember(check);

@@ -120,6 +120,23 @@ sealed class Scanner(SqliteConnection db, SkipRules skipRules, string? outputFol
         return new FolderCheck(true, walk.NewCopies, walk.NewPhotos, gone, walk.Unreadable.Count);
     }
 
+    /// <summary>
+    /// Drops every Copy under <paramref name="folder"/> whose file is no longer there, without walking it: for the
+    /// Output folder, where the photographer drops a copied Photo by deleting it by hand. Returns how many went.
+    /// </summary>
+    public int DropMissingCopies(string folder, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var tx = db.BeginTransaction();
+        var gone = db.Query(tx, "SELECT id, path FROM copies", r => (Id: r.GetInt64(0), Path: r.GetString(1)))
+            .Where(c => Folders.Contains(folder, c.Path) && !File.Exists(c.Path))
+            .ToList();
+        foreach (var copy in gone)
+            db.Execute(tx, "DELETE FROM copies WHERE id = $id", ("$id", copy.Id));
+        tx.Commit();
+        return gone.Count;
+    }
+
     public sealed record FolderCheck(bool Connected, int NewCopies, int NewPhotos, int GoneCopies, int Unreadable)
     {
         public static readonly FolderCheck NotConnected = new(false, 0, 0, 0, 0);

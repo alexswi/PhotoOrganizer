@@ -1,6 +1,7 @@
 using PhotoOrganizer.Core;
 using PhotoOrganizer.Core.Finish;
 using PhotoOrganizer.Core.Review;
+using PhotoOrganizer.Core.Sessions;
 using PhotoOrganizer.Tests.Support;
 
 namespace PhotoOrganizer.Tests.Library;
@@ -103,6 +104,46 @@ public class FinishTests : IDisposable
         var totals = t.Library.Totals();
         Assert.Equal(2, totals.Photos);
         Assert.Equal(1, totals.DuplicatesHidden);
+    }
+
+    [Theory]
+    [InlineData("out")]
+    [InlineData("card/out")]
+    public void A_copy_deleted_by_hand_from_the_output_folder_is_dropped_on_the_next_check_and_its_photo_unlocks(string output)
+    {
+        t.Library.SetOutputFolder(t.PathOf(output));
+        t.Photo("card/a.CR3", "2025-08-12 09:00:00");
+        var session = ScanAndDecide(Decision.Kept);
+        t.Library.Finish(t.Library.PlanFinish(session.Id));
+        var photo = t.Library.OpenReview(session.Id).Photos[0].Id;
+        Assert.True(t.Library.IsCopiedToOutputFolder(photo));
+
+        File.Delete(t.PathOf(output + "/2025-08-12/a.CR3"));   // the photographer drops it after all
+        var check = t.Reopen().RecheckSources();
+
+        Assert.Equal(1, check.FilesGone);
+        Assert.False(t.Library.IsCopiedToOutputFolder(photo));
+        Assert.False(t.Library.OpenReview(session.Id).IsCopied(0));
+        Assert.Equal(SessionState.InReview, t.Library.SessionStates()[session.Id]);
+        Assert.Single(t.Library.PlanFinish(session.Id).Copy.Photos);
+    }
+
+    [Fact]
+    public void A_copy_in_an_output_folder_whose_drive_is_unplugged_is_kept()
+    {
+        t.Drive("usb");
+        t.Library.SetOutputFolder(t.PathOf("usb/out"));
+        t.Photo("card/a.CR3", "2025-08-12 09:00:00");
+        var session = ScanAndDecide(Decision.Kept);
+        t.Library.Finish(t.Library.PlanFinish(session.Id));
+        var photo = t.Library.OpenReview(session.Id).Photos[0].Id;
+
+        Directory.Move(t.PathOf("usb"), t.PathOf("drawer"));
+        t.Drives.Undeclare(t.PathOf("usb"));
+        var check = t.Reopen().RecheckSources();
+
+        Assert.Equal(0, check.FilesGone);
+        Assert.True(t.Library.IsCopiedToOutputFolder(photo));
     }
 
     [Fact]
