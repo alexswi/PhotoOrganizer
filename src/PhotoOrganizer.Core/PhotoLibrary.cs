@@ -313,6 +313,14 @@ public sealed class PhotoLibrary : IDisposable
     }
 
     /// <summary>
+    /// What the detail pane beside the Session list shows for a Session: its counts, the subfolder it becomes, where its
+    /// review stopped and which folders hold its files. Reads the library only, never the disk; writes nothing.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">There is no Session with this id, or it offers no Photo for review.</exception>
+    public SessionDetail DetailOf(long sessionId) =>
+        SessionDetails.Of(OpenReview(sessionId), LibraryReviewStore.PositionOf(db, sessionId), OutputFolder);
+
+    /// <summary>
     /// Splits a Session at a Photo, as the split key of the review does: that Photo and every later one (in the review's
     /// order) become a new, unnamed Session; the earlier ones stay in the original, which keeps its name. Decisions are
     /// not touched. Neither Session is ever changed back by a later scan: new Photos of that day arrive as a Session of
