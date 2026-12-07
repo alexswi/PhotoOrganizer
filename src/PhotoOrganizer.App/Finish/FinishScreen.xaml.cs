@@ -103,7 +103,8 @@ public partial class FinishScreen : UserControl
                 : "";
 
         UndecidedNote.Visibility = plan.Counts.Undecided > 0 ? Visibility.Visible : Visibility.Collapsed;
-        UndecidedText.Text = $"The {Photos(plan.Counts.Undecided)} undecided stay in the session, untouched. "
+        UndecidedText.Text = (plan.Counts.Undecided == 1 ? "The 1 undecided photo stays" : $"The {N(plan.Counts.Undecided)} undecided photos stay")
+            + " in the session, untouched. "
             + "Finish again after reviewing more, and only the newly kept photos are copied.";
 
         SetKeys(CopyButton.IsEnabled ? copy.Photos.Count == 0 ? "Finish" : CopyButton.Content.ToString()! : null);
