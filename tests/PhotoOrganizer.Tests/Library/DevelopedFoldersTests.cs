@@ -137,7 +137,7 @@ public class DevelopedFoldersTests : IDisposable
         t.Library.SetDevelopedFolder(t.PathOf("disk/Processed"), true);
 
         Assert.Equal(new[] { Row(2025, 8, 12, 1) }, ListedSessions());
-        Assert.Equal(new LibraryTotals(Photos: 1, Sessions: 1, Files: 3, DuplicatesHidden: 1), t.Library.Totals());
+        Assert.Equal(new LibraryTotals(Photos: 1, Sessions: 1, Copies: 3, DuplicatesHidden: 0), t.Library.Totals());   // the second Copy is of the Developed Photo
         Assert.Throws<KeyNotFoundException>(() => t.Library.OpenReview(allDeveloped));
     }
 

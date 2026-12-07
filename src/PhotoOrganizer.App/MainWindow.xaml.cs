@@ -249,10 +249,10 @@ public partial class MainWindow : Window
         var findings = new List<Run>();
         if (check.NewPhotos > 0)
             findings.Add(new Run(Count(check.NewPhotos, "new photo", "new photos")) { Foreground = (Brush)FindResource("Amber") });
-        if (check.NewFiles > check.NewPhotos)
-            findings.Add(new Run(Count(check.NewFiles - check.NewPhotos, "new copy of a photo already listed", "new copies of photos already listed")));
-        if (check.FilesGone > 0)
-            findings.Add(new Run(Count(check.FilesGone, "file gone", "files gone")));
+        if (check.NewCopies > check.NewPhotos)
+            findings.Add(new Run(Count(check.NewCopies - check.NewPhotos, "new copy of a photo already listed", "new copies of photos already listed")));
+        if (check.CopiesGone > 0)
+            findings.Add(new Run(Count(check.CopiesGone, "file gone", "files gone")));
         if (check.UnreadableFiles > 0)
             findings.Add(new Run(Count(check.UnreadableFiles, "file could not be read", "files could not be read")));
         foreach (var source in check.NotConnected)
@@ -560,20 +560,8 @@ public partial class MainWindow : Window
 
     void KeyBarEntry(string action, params string[] keys)
     {
-        var entry = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 22, 0) };
-        foreach (var key in keys)
-            entry.Children.Add(new Border
-            {
-                Style = (Style)FindResource("KeyCap"),
-                Child = new TextBlock { Text = key, Style = (Style)FindResource("KeyCapText") },
-            });
-        entry.Children.Add(new TextBlock
-        {
-            Text = action,
-            Margin = new Thickness(4, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Foreground = (System.Windows.Media.Brush)FindResource("TextSecondary"),
-        });
+        var entry = Shown.KeyEntry(this, action, keys);
+        entry.Margin = new Thickness(12, 0, 22, 0);
         KeyBar.Children.Add(entry);
     }
 }

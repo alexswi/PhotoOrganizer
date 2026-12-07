@@ -111,15 +111,12 @@ public sealed class ReviewState
     public void NextPhoto() => GoTo(Current + 1);
 
     /// <summary>
-    /// F7 / Left. Inside a Sequence, goes back to its first Photo; on its first Photo, to the first Photo of the
-    /// Sequence before (like the "previous track" button of a player, as accepted in the prototype).
-    /// Does nothing on the first Photo of the Session.
+    /// F7 / Left. Goes to the first Photo of the Sequence before, from anywhere in the current one; does nothing in the
+    /// first Sequence.
     /// </summary>
     public void PreviousSequence()
     {
-        var sequence = CurrentSequence;
-        if (Current != sequence.Start) GoTo(sequence.Start);
-        else if (CurrentSequenceIndex > 0) GoTo(Sequences[CurrentSequenceIndex - 1].Start);
+        if (CurrentSequenceIndex > 0) GoTo(Sequences[CurrentSequenceIndex - 1].Start);
     }
 
     /// <summary>F8 / Right. Goes to the first Photo of the next Sequence; does nothing in the last Sequence.</summary>

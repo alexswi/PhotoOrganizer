@@ -357,11 +357,7 @@ public partial class FinishScreen : UserControl
     Inline Amber(string text) => new Run(text) { Foreground = (Brush)FindResource("Amber") };
     Inline Mono(string text) => new Run(text) { FontFamily = (FontFamily)FindResource("Mono"), FontSize = 14, Foreground = (Brush)FindResource("TextSecondary") };
 
-    string DriveName()
-    {
-        var root = library.Drives.RootOf(plan.Copy.Subfolder);
-        return root.Length == 3 && root[1] == ':' ? root[..2] : System.IO.Path.TrimEndingDirectorySeparator(root);
-    }
+    string DriveName() => Shown.DriveName(library.Drives.RootOf(plan.Copy.Subfolder));
 
     static string N(int n) => n.ToString("N0", CultureInfo.InvariantCulture);
 
@@ -369,32 +365,12 @@ public partial class FinishScreen : UserControl
 
     static string Files(int n) => n == 1 ? "1 file" : $"{N(n)} files";
 
-    /// <summary>Sizes as Explorer shows them: 1 GB is 1024³ bytes.</summary>
-    static string Size(long bytes)
-    {
-        const double GB = 1024d * 1024 * 1024, MB = 1024d * 1024;
-        return bytes >= 10 * GB ? string.Create(CultureInfo.InvariantCulture, $"{bytes / GB:N0} GB")
-            : bytes >= GB ? string.Create(CultureInfo.InvariantCulture, $"{bytes / GB:N1} GB")
-            : bytes >= MB ? string.Create(CultureInfo.InvariantCulture, $"{bytes / MB:N0} MB")
-            : string.Create(CultureInfo.InvariantCulture, $"{Math.Ceiling(bytes / 1024d):N0} KB");
-    }
+    static string Size(long bytes) => Shown.Size(bytes);
 
     void KeyBarEntry(string action, params string[] keys)
     {
-        var entry = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 22, 0) };
-        foreach (var key in keys)
-            entry.Children.Add(new Border
-            {
-                Style = (Style)FindResource("KeyCap"),
-                Child = new TextBlock { Text = key, Style = (Style)FindResource("KeyCapText") },
-            });
-        entry.Children.Add(new TextBlock
-        {
-            Text = action,
-            Margin = new Thickness(4, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            Foreground = (Brush)FindResource("TextSecondary"),
-        });
+        var entry = Shown.KeyEntry(this, action, keys);
+        entry.Margin = new Thickness(12, 0, 22, 0);
         KeyBar.Children.Add(entry);
     }
 

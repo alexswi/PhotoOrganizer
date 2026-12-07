@@ -15,7 +15,7 @@ namespace PhotoOrganizer.Core.Developed;
 /// <list type="bullet">
 /// <item>the function <c>in_developed_folder(path)</c>: 1 when the path lies in a Developed folder;</item>
 /// <item>the temporary view <c>developed_photos(photo_id)</c>: every Developed Photo. Queries of what is offered for
-/// review add <c>p.id NOT IN (SELECT photo_id FROM developed_photos)</c>.</item>
+/// review add <see cref="NotDeveloped"/>.</item>
 /// </list>
 /// Both exist only on the library's own connection, not in the database file.
 /// </remarks>
@@ -23,6 +23,12 @@ sealed class DevelopedFolders
 {
     public const string InFolderFunction = "in_developed_folder";
     public const string PhotosView = "developed_photos";
+
+    /// <summary>
+    /// The SQL condition, for queries of what is offered for review or counted, that the Photo whose id is in
+    /// <paramref name="photoId"/> (a column, such as <c>p.id</c>) is not Developed.
+    /// </summary>
+    public static string NotDeveloped(string photoId) => $"{photoId} NOT IN (SELECT photo_id FROM {PhotosView})";
 
     readonly SqliteConnection db;
     List<string> folders;

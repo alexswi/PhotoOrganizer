@@ -32,7 +32,9 @@ public sealed record Source(long Id, string Path)
 /// <summary>A file with a CR3 extension the scan could not read, and why. It is not recorded as a Photo.</summary>
 public sealed record UnreadableFile(string Path, string Reason);
 
-/// <summary>What one scan did.</summary>
+/// <summary>
+/// What one scan did. <see cref="FilesFound"/> counts the CR3 files met, read or not; those read are Copies.
+/// </summary>
 public sealed record ScanResult(int FilesFound, int NewCopies, int NewPhotos, IReadOnlyList<UnreadableFile> Unreadable);
 
 /// <summary>How far a running scan has got: CR3 files found so far, and the folder being read.</summary>
@@ -146,6 +148,15 @@ public sealed class PhotoLibrary : IDisposable
     public IReadOnlyList<string> ListDevelopedFolders() => developed.List();
 
     /// <summary>
+    /// "Where to look" on the first-run screen: every drive with the Sources and Developed folders inside it. A Source
+    /// on a drive that is not connected (a card not in the reader) is listed under that drive, so it can still be
+    /// unticked; a Developed folder is listed whether it is a Source or not, so it can always be unmarked.
+    /// </summary>
+    /// <param name="alsoShown">Other folders to list under their drive, such as those unticked on this visit.</param>
+    public IReadOnlyList<DrivePlace> WhereToLook(IEnumerable<string> alsoShown) =>
+        PlaceGrouping.ByDrive(Drives, ListSources(), ListDevelopedFolders(), alsoShown);
+
+    /// <summary>
     /// Marks <paramref name="folder"/> as a Developed folder, or unmarks it, and remembers that. Every Photo with a Copy
     /// in it (or in a subfolder of it) is Developed from then on: not offered for review and not counted in its Session,
     /// wherever its other Copies lie. The list changes at once, without a scan. The folder need not be a Source.
@@ -170,8 +181,10 @@ public sealed class PhotoLibrary : IDisposable
     /// <summary>
     /// Re-checks every known Source once, as the app does when it starts: new files become Copies (and Photos, placed in
     /// the Session of their shooting day), files that are gone are no longer Copies (their Photos and everything recorded
-    /// about them stay), and a Source that cannot be found is reported as not connected with its Copies kept.
-    /// Nothing watches the disk afterwards.
+    /// about them stay), and a Source that cannot be found is reported as not connected with its Copies kept, unless
+    /// its drive is connected and ready and not a memory card: then the folder was deleted or moved, and its Copies are
+    /// gone. A Copy in the Output folder whose file was deleted by hand is gone too, so its Photo is no longer copied
+    /// (nor locked in the review). Nothing watches the disk afterwards.
     /// </summary>
     public SourceCheck RecheckSources(CancellationToken cancellationToken = default) => RecheckSources(progress: null, cancellationToken);
 
@@ -185,25 +198,35 @@ public sealed class PhotoLibrary : IDisposable
     public SourceCheck RecheckSources(IProgress<ScanProgress>? progress, CancellationToken cancellationToken = default)
     {
         var scanner = NewScanner(progress);
-        int newFiles = 0, newPhotos = 0, gone = 0, unreadable = 0;
+        int newCopies = 0, newPhotos = 0, gone = 0, unreadable = 0;
         var notConnected = new List<Source>();
         var sources = ListSources();
         foreach (var source in sources)
         {
             var inside = sources.Where(s => s.Id != source.Id && Folders.Contains(source.Path, s.Path) && !Folders.Contains(s.Path, source.Path))
                 .Select(s => s.Path).ToList();
-            var found = scanner.Recheck(source.Path, inside, cancellationToken);
+            var found = scanner.Recheck(source.Path, inside, MissingMeansGone(source.Path, source.IsMemoryCard), cancellationToken);
             if (!found.Connected) notConnected.Add(source);
-            newFiles += found.NewCopies;
+            newCopies += found.NewCopies;
             newPhotos += found.NewPhotos;
             gone += found.GoneCopies;
             unreadable += found.Unreadable;
         }
+        // The Output folder is checked too, Source or not: a Photo dropped from it by hand is no longer copied there.
+        if (OutputFolder is { } output && (Directory.Exists(output) || MissingMeansGone(output, onMemoryCard: false)))
+            gone += scanner.DropMissingCopies(output, cancellationToken);
         scanner.ReportProgress();
-        var check = new SourceCheck(DateTime.UtcNow, newFiles, newPhotos, gone, notConnected, unreadable);
+        var check = new SourceCheck(DateTime.UtcNow, newCopies, newPhotos, gone, notConnected, unreadable);
         Remember(check);
         return check;
     }
+
+    /// <summary>
+    /// True when <paramref name="folder"/>, if missing, was deleted or moved: its drive is connected and ready. A folder
+    /// on a memory card is never taken for gone, since another card may be in the reader.
+    /// </summary>
+    bool MissingMeansGone(string folder, bool onMemoryCard) =>
+        !onMemoryCard && !Drives.IsMemoryCard(folder) && Drives.IsReady(folder);
 
     void Remember(SourceCheck check)
     {
@@ -213,8 +236,8 @@ public sealed class PhotoLibrary : IDisposable
             VALUES ($at, $new, $photos, $gone, $unreadable)
             RETURNING id
             """,
-            ("$at", check.CheckedAtUtc.ToString("O", CultureInfo.InvariantCulture)), ("$new", check.NewFiles),
-            ("$photos", check.NewPhotos), ("$gone", check.FilesGone), ("$unreadable", check.UnreadableFiles));
+            ("$at", check.CheckedAtUtc.ToString("O", CultureInfo.InvariantCulture)), ("$new", check.NewCopies),
+            ("$photos", check.NewPhotos), ("$gone", check.CopiesGone), ("$unreadable", check.UnreadableFiles));
         foreach (var source in check.NotConnected)
             db.Execute(tx, "INSERT INTO source_check_not_connected (check_id, source_id) VALUES ($check, $source)",
                 ("$check", id), ("$source", source.Id));
@@ -243,20 +266,29 @@ public sealed class PhotoLibrary : IDisposable
 
     /// <summary>
     /// How many Photos and Sessions are shown (as <see cref="ListSessions"/> shows them, so not the Developed Photos),
-    /// how many files are known and how many Duplicates are hidden.
+    /// how many Copies are known and how many Duplicates are hidden among the Photos shown.
     /// </summary>
-    public LibraryTotals Totals() => db.Query(null, """
-        WITH shown AS (SELECT session_id FROM photos
-                       WHERE session_id IS NOT NULL AND id NOT IN (SELECT photo_id FROM developed_photos))
-        SELECT
-            (SELECT COUNT(*) FROM shown),
-            (SELECT COUNT(DISTINCT session_id) FROM shown),
-            (SELECT COUNT(*) FROM copies),
-            (SELECT COUNT(DISTINCT photo_id) FROM copies)
-        """,
-        r => (Photos: r.GetInt32(0), Sessions: r.GetInt32(1), Files: r.GetInt32(2), PhotosWithAFile: r.GetInt32(3)))
-        .Select(c => new LibraryTotals(c.Photos, c.Sessions, c.Files, c.Files - c.PhotosWithAFile))
-        .Single();
+    public LibraryTotals Totals()
+    {
+        var (photos, sessions, copies) = db.Query(null, $"""
+            WITH shown AS (SELECT session_id FROM photos
+                           WHERE session_id IS NOT NULL AND {DevelopedFolders.NotDeveloped("id")})
+            SELECT (SELECT COUNT(*) FROM shown), (SELECT COUNT(DISTINCT session_id) FROM shown), (SELECT COUNT(*) FROM copies)
+            """,
+            r => (r.GetInt32(0), r.GetInt32(1), r.GetInt32(2))).Single();
+        // A Duplicate is a second Copy of a Photo shown, on the Sources: the Output folder holds the chosen Photos, not
+        // Duplicates. Matched in code, not with SQL LIKE, since paths hold '_'.
+        var output = OutputFolder;
+        var copiesOfShownPhotos = db.Query(null, $"""
+            SELECT c.photo_id, c.path FROM copies c JOIN photos p ON p.id = c.photo_id
+            WHERE p.session_id IS NOT NULL AND {DevelopedFolders.NotDeveloped("p.id")}
+            """,
+            r => (PhotoId: r.GetInt64(0), Path: r.GetString(1)))
+            .Where(c => output == null || !Folders.Contains(output, c.Path))
+            .ToList();
+        int duplicates = copiesOfShownPhotos.Count - copiesOfShownPhotos.Select(c => c.PhotoId).Distinct().Count();
+        return new LibraryTotals(photos, sessions, copies, duplicates);
+    }
 
     /// <summary>
     /// The Sessions, newest first, with the Photos they offer for review: Developed Photos are not counted, and a Session
@@ -266,7 +298,7 @@ public sealed class PhotoLibrary : IDisposable
         SELECT s.id, s.name, MIN(p.capture_time), MAX(p.capture_time), COUNT(*),
                SUM(p.state = {(int)Decision.Kept}), SUM(p.state = {(int)Decision.Rejected}), SUM(p.state = {(int)Decision.Undecided})
         FROM sessions s JOIN photos p ON p.session_id = s.id
-        WHERE p.id NOT IN (SELECT photo_id FROM developed_photos)
+        WHERE {DevelopedFolders.NotDeveloped("p.id")}
         GROUP BY s.id
         ORDER BY MIN(p.capture_time) DESC, s.id DESC
         """,
@@ -292,13 +324,13 @@ public sealed class PhotoLibrary : IDisposable
         var sources = ListSources().Select(s => s.Path).ToList();
         var photos = new Dictionary<long, (DateTime Time, Camera Camera, int Orientation, List<PhotoCopy> Copies)>();
         var decisions = new Dictionary<long, Decision>();
-        foreach (var row in db.Query(null, """
+        foreach (var row in db.Query(null, $"""
             SELECT p.id, p.capture_time, p.camera_model, p.camera_serial, p.orientation, p.state,
                    c.path, c.thumb_offset, c.thumb_length, c.thumb_width, c.thumb_height,
                    c.preview_offset, c.preview_length, c.preview_width, c.preview_height,
                    c.full_offset, c.full_length, c.full_width, c.full_height
             FROM photos p LEFT JOIN copies c ON c.photo_id = p.id
-            WHERE p.session_id = $session AND p.id NOT IN (SELECT photo_id FROM developed_photos)
+            WHERE p.session_id = $session AND {DevelopedFolders.NotDeveloped("p.id")}
             ORDER BY p.id, c.id
             """,
             r => (Id: r.GetInt64(0), Time: Db.CaptureTimeFromDb(r.GetString(1)),
@@ -356,7 +388,7 @@ public sealed class PhotoLibrary : IDisposable
         var session = ListSessions().FirstOrDefault(s => s.Id == sessionId)
             ?? throw new KeyNotFoundException($"There is no Session {sessionId}.");
         var output = OutputFolder ?? throw new InvalidOperationException("No Output folder has been chosen.");
-        return new FinishPlanner(db, Drives, developed, output).Plan(session);
+        return new FinishPlanner(FinishContextFor(output)).Plan(session);
     }
 
     /// <summary>
@@ -382,8 +414,10 @@ public sealed class PhotoLibrary : IDisposable
     {
         var bin = recycleBin ?? throw new InvalidOperationException("This library was opened without a Recycle Bin: Clean-up cannot remove anything.");
         var output = OutputFolder ?? throw new InvalidOperationException("No Output folder has been chosen.");
-        return new CleanUpRemover(db, bin, new CleanUpPlanner(db, Drives, developed, output)).Carry(plan, progress, cancellationToken);
+        return new CleanUpRemover(db, bin, new CleanUpProtection(FinishContextFor(output))).Carry(plan, progress, cancellationToken);
     }
+
+    FinishContext FinishContextFor(string outputFolder) => new(db, Drives, developed, outputFolder);
 
     /// <summary>
     /// True when the Photo has a Copy in the Output folder that the library knows of, such as one Finish copied there.
@@ -419,17 +453,17 @@ public sealed class PhotoLibrary : IDisposable
             SELECT s.id, s.finished_at IS NOT NULL,
                    SUM(p.state = {(int)Decision.Kept}), SUM(p.state = {(int)Decision.Rejected}), SUM(p.state = {(int)Decision.Undecided})
             FROM sessions s JOIN photos p ON p.session_id = s.id
-            WHERE p.id NOT IN (SELECT photo_id FROM developed_photos)
+            WHERE {DevelopedFolders.NotDeveloped("p.id")}
             GROUP BY s.id
             """,
             r => (Id: r.GetInt64(0), Finished: r.GetInt64(1) != 0, Counts: new DecisionCounts(r.GetInt32(2), r.GetInt32(3), r.GetInt32(4))));
 
         // The Copies are read only when some Session may be finished (which needs an Output folder), and all in one
-        // statement: every pass over developed_photos reads every Copy.
+        // statement: every pass over the Developed Photos reads every Copy.
         var judged = output != null && sessions.Any(s => s.Finished && s.Counts.Undecided == 0)
             ? JudgedCopiesOfFinishedSessions()
             : Enumerable.Empty<(long PhotoId, Decision Decision, string? Path)>().ToLookup(_ => 0L);
-        var cleanUp = output != null ? new CleanUpPlanner(db, Drives, developed, output) : null;
+        var cleanUp = output != null ? new CleanUpPlanner(FinishContextFor(output)) : null;
         return sessions.ToDictionary(s => s.Id, s => SessionStateRule.Of(s.Counts, s.Finished && output != null,
             everyKeptPhotoCopied: () => judged[s.Id].Where(c => c.Decision == Decision.Kept).GroupBy(c => c.PhotoId)
                 .All(photo => photo.Any(c => c.Path != null && Folders.Contains(output!, c.Path))),
@@ -444,7 +478,7 @@ public sealed class PhotoLibrary : IDisposable
         SELECT p.session_id, p.id, p.state, c.path
         FROM sessions s JOIN photos p ON p.session_id = s.id LEFT JOIN copies c ON c.photo_id = p.id
         WHERE s.finished_at IS NOT NULL AND p.state IN ({(int)Decision.Kept}, {(int)Decision.Rejected})
-          AND p.id NOT IN (SELECT photo_id FROM developed_photos)
+          AND {DevelopedFolders.NotDeveloped("p.id")}
         """,
         r => (Session: r.GetInt64(0), Copy: (PhotoId: r.GetInt64(1), Decision: (Decision)r.GetInt32(2), Path: r.IsDBNull(3) ? null : r.GetString(3))))
         .ToLookup(c => c.Session, c => c.Copy);
@@ -493,9 +527,9 @@ public sealed class PhotoLibrary : IDisposable
     public IReadOnlyDictionary<long, IReadOnlyList<ReviewPhoto>> ListThumbnails(int perSession)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(perSession);
-        var chosen = db.Query(null, """
+        var chosen = db.Query(null, $"""
                 SELECT p.session_id, p.id, p.state FROM photos p
-                WHERE p.session_id IS NOT NULL AND p.id NOT IN (SELECT photo_id FROM developed_photos)
+                WHERE p.session_id IS NOT NULL AND {DevelopedFolders.NotDeveloped("p.id")}
                 ORDER BY p.session_id, p.capture_time, p.id
                 """,
                 r => (Session: r.GetInt64(0), Id: r.GetInt64(1), Rejected: (Decision)r.GetInt32(2) == Decision.Rejected))
@@ -543,7 +577,7 @@ public sealed class PhotoLibrary : IDisposable
     /// <summary>The innermost Source folder holding <paramref name="path"/>, or null.</summary>
     static string? SourceOf(string path, List<string> sources) =>
         sources
-            .Where(s => path.StartsWith(Path.EndsInDirectorySeparator(s) ? s : s + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            .Where(s => Folders.Contains(s, path))
             .MaxBy(s => s.Length);
 
     /// <summary>The device name of the monitor the window was last on, or null before the window was first placed.</summary>

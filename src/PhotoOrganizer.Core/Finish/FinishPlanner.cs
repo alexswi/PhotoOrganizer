@@ -9,8 +9,11 @@ namespace PhotoOrganizer.Core.Finish;
 /// <summary>
 /// Works out a <see cref="FinishPlan"/>: reads the library and the output subfolder, writes nothing.
 /// </summary>
-sealed class FinishPlanner(SqliteConnection db, IDrives drives, DevelopedFolders developed, string outputFolder)
+sealed class FinishPlanner(FinishContext library)
 {
+    readonly SqliteConnection db = library.Db;
+    readonly string outputFolder = library.OutputFolder;
+
     /// <summary>The kinds of Sidecar: DxO's <c>.dop</c> and the <c>.xmp</c> of Lightroom and others.</summary>
     static readonly string[] SidecarExtensions = [".dop", ".xmp"];
 
@@ -30,19 +33,19 @@ sealed class FinishPlanner(SqliteConnection db, IDrives drives, DevelopedFolders
         int alreadyCopied = 0;
         foreach (var photo in photos.Where(p => p.Decision == Decision.Kept))
         {
-            var copies = CopiesOf(photo.Id);
-            if (copies.Any(c => Folders.Contains(outputFolder, c.Path) && File.Exists(c.Path)))
+            var copies = library.CopiesOf(photo.Id);
+            if (copies.Any(c => Folders.Contains(outputFolder, c) && File.Exists(c)))
             {
                 alreadyCopied++;
                 continue;
             }
-            var sources = copies.Where(c => !Folders.Contains(outputFolder, c.Path) && File.Exists(c.Path))
-                .Select(c => (c.Path, Sidecars: SidecarsOf(c.Path)))
+            var sources = copies.Where(c => !Folders.Contains(outputFolder, c) && File.Exists(c))
+                .Select(c => (Path: c, Sidecars: SidecarsOf(c)))
                 .ToList();
             if (sources.Count == 0)
             {
-                cannotCopy.Add(new KeptPhotoNotCopyable(photo.Id, copies.Count > 0 ? Path.GetFileName(copies[0].Path) : null,
-                    copies.Count == 0 ? "No copy of it is left." : $"{copies[0].Path} cannot be found (a card not in the reader?)."));
+                cannotCopy.Add(new KeptPhotoNotCopyable(photo.Id, copies.Count > 0 ? Path.GetFileName(copies[0]) : null,
+                    copies.Count == 0 ? "No copy of it is left." : $"{copies[0]} cannot be found (a card not in the reader?)."));
                 continue;
             }
             // Edits made in a development program travel with their Copy: one that has Sidecars is preferred.
@@ -58,8 +61,8 @@ sealed class FinishPlanner(SqliteConnection db, IDrives drives, DevelopedFolders
                     break;
             }
         }
-        var copy = new CopyPlan(subfolder, toCopy, alreadyCopied, found, cannotCopy, drives.FreeBytesAt(outputFolder));
-        return new FinishPlan(session, counts, copy, new CleanUpPlanner(db, drives, developed, outputFolder).Plan(session, photos, copy));
+        var copy = new CopyPlan(subfolder, toCopy, alreadyCopied, found, cannotCopy, library.Drives.FreeBytesAt(outputFolder));
+        return new FinishPlan(session, counts, copy, new CleanUpPlanner(library).Plan(session, photos, copy));
     }
 
     internal sealed record OfferedPhoto(long Id, Decision Decision, long Size, string Fingerprint);
@@ -67,15 +70,10 @@ sealed class FinishPlanner(SqliteConnection db, IDrives drives, DevelopedFolders
     /// <summary>The Session's Photos offered for review (not the Developed ones), in the review's order.</summary>
     List<OfferedPhoto> OfferedPhotos(long sessionId) => db.Query(null, $"""
         SELECT id, state, file_size, fingerprint FROM photos
-        WHERE session_id = $session AND id NOT IN (SELECT photo_id FROM {DevelopedFolders.PhotosView})
+        WHERE session_id = $session AND {DevelopedFolders.NotDeveloped("id")}
         ORDER BY capture_time, id
         """,
         r => new OfferedPhoto(r.GetInt64(0), (Decision)r.GetInt32(1), r.GetInt64(2), r.GetString(3)), ("$session", sessionId));
-
-    sealed record KnownCopy(string Path);
-
-    List<KnownCopy> CopiesOf(long photoId) =>
-        db.Query(null, "SELECT path FROM copies WHERE photo_id = $photo ORDER BY id", r => new KnownCopy(r.GetString(0)), ("$photo", photoId));
 
     /// <summary>
     /// The Sidecars of the Copy at <paramref name="path"/>: a <c>.dop</c> or <c>.xmp</c> file in the same folder named

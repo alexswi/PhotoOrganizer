@@ -8,13 +8,12 @@ namespace PhotoOrganizer.Core.Finish;
 
 /// <summary>
 /// Works out the <see cref="CleanUpPlan"/> of a Session beside its <see cref="CopyPlan"/>: reads the library and asks
-/// whether files exist, writes nothing and compares nothing. Also says, for <see cref="CleanUpRemover"/>, whether a
-/// path is one Clean-up must never touch.
+/// whether files exist, writes nothing and compares nothing.
 /// </summary>
-sealed class CleanUpPlanner(SqliteConnection db, IDrives drives, DevelopedFolders developed, string outputFolder)
+sealed class CleanUpPlanner(FinishContext library)
 {
-    readonly List<(string Path, bool MemoryCard)> sources =
-        db.Query(null, "SELECT path, memory_card FROM sources", r => (r.GetString(0), r.GetInt64(1) != 0));
+    readonly CleanUpProtection protection = new(library);
+    readonly SqliteConnection db = library.Db;
 
     public CleanUpPlan Plan(SessionSummary session, IEnumerable<FinishPlanner.OfferedPhoto> photos, CopyPlan copy)
     {
@@ -26,9 +25,9 @@ sealed class CleanUpPlanner(SqliteConnection db, IDrives drives, DevelopedFolder
         {
             var files = new List<FileToRemove>();
             var compareWith = new List<string>();
-            foreach (var path in CopiesOf(photo.Id))
+            foreach (var path in library.CopiesOf(photo.Id))
             {
-                if (Protection(path) is { } reason)
+                if (protection.WhyLeftAlone(path) is { } reason)
                 {
                     leftAlone.Add(new CopyLeftAlone(photo.Id, path, reason));
                     compareWith.Add(path);
@@ -47,7 +46,7 @@ sealed class CleanUpPlanner(SqliteConnection db, IDrives drives, DevelopedFolder
             if (photo.Decision == Decision.Kept)
             {
                 // The Copy in the Output folder is what each Source file must match; before the copy, where it will be.
-                compareWith = compareWith.Where(p => Folders.Contains(outputFolder, p) && File.Exists(p)).Take(1).ToList();
+                compareWith = compareWith.Where(p => Folders.Contains(library.OutputFolder, p) && File.Exists(p)).Take(1).ToList();
                 if (compareWith.Count == 0 && planned.TryGetValue(photo.Id, out var to)) compareWith.Add(to);
             }
             if (files.Count > 0) toCleanUp.Add(new PhotoToCleanUp(photo.Id, photo.Decision, files, compareWith));
@@ -55,7 +54,7 @@ sealed class CleanUpPlanner(SqliteConnection db, IDrives drives, DevelopedFolder
 
         // The Developed Photos of the Session are not offered, so neither Kept nor Rejected: every Copy of theirs stays.
         foreach (var (photoId, path) in DevelopedCopiesOf(session.Id))
-            leftAlone.Add(new CopyLeftAlone(photoId, path, Protection(path) ?? LeftAloneReason.DevelopedPhoto));
+            leftAlone.Add(new CopyLeftAlone(photoId, path, protection.WhyLeftAlone(path) ?? LeftAloneReason.DevelopedPhoto));
 
         bool finished = db.Scalar(null, "SELECT finished_at FROM sessions WHERE id = $id", ("$id", session.Id)) is string;
         bool everyKeptPhotoCopied = copy.Photos.Count == 0 && copy.FoundInSubfolder.Count == 0 && copy.CannotCopy.Count == 0;
@@ -67,25 +66,7 @@ sealed class CleanUpPlanner(SqliteConnection db, IDrives drives, DevelopedFolder
     /// worked out without the disk: <see cref="Plan"/> puts every Copy that is not protected either among the files to
     /// remove or among those out of reach, and both count.
     /// </summary>
-    public bool HasFilesToRemove(IEnumerable<string> copiesOfJudgedPhotos) => copiesOfJudgedPhotos.Any(path => Protection(path) == null);
-
-    /// <summary>Why Clean-up must leave the Copy at <paramref name="path"/> alone, or null when it may remove it.</summary>
-    /// <remarks>
-    /// A memory card is known both from the drive now and from the Sources holding it, which remember whether
-    /// it was a card when it was chosen: either is enough.
-    /// </remarks>
-    public LeftAloneReason? Protection(string path)
-    {
-        if (Folders.Contains(outputFolder, path)) return LeftAloneReason.OutputFolder;
-        if (developed.Contains(path)) return LeftAloneReason.DevelopedFolder;
-        var holding = sources.Where(s => Folders.Contains(s.Path, path)).ToList();
-        if (drives.IsMemoryCard(path) || holding.Any(s => s.MemoryCard)) return LeftAloneReason.MemoryCard;
-        if (holding.Count == 0) return LeftAloneReason.OutsideSources;
-        return null;
-    }
-
-    List<string> CopiesOf(long photoId) =>
-        db.Query(null, "SELECT path FROM copies WHERE photo_id = $photo ORDER BY id", r => r.GetString(0), ("$photo", photoId));
+    public bool HasFilesToRemove(IEnumerable<string> copiesOfJudgedPhotos) => copiesOfJudgedPhotos.Any(path => protection.WhyLeftAlone(path) == null);
 
     List<(long PhotoId, string Path)> DevelopedCopiesOf(long sessionId) => db.Query(null, $"""
         SELECT c.photo_id, c.path FROM copies c JOIN photos p ON p.id = c.photo_id

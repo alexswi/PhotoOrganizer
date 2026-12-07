@@ -15,14 +15,16 @@ namespace PhotoOrganizer.Core.Finish;
 /// <list type="bullet">
 /// <item>a Kept Photo's Source file with its Copy in the Output folder, and its Sidecars with those that travelled
 /// with that Copy; a file that does not match stays;</item>
-/// <item>a Rejected Photo's files with each other and with every other Copy of it the library knows (left alone or out
-/// of reach); if any differ, or one cannot be read now, none of them is removed, since it is no longer clear which file
-/// the photographer judged. A Rejected Photo with a single known Copy has nothing to compare it with.</item>
+/// <item>a Rejected Photo's files with each other and with every other Copy of it the library knows and can read now
+/// (left alone or out of reach); if any differ, none of them is removed, since it is no longer clear which file the
+/// photographer judged. One that cannot be read now (a disk not connected) also holds back all, unless it is on a
+/// memory card (a card out of the reader). A Rejected Photo with a single Copy that can be read has nothing to compare
+/// it with.</item>
 /// </list>
 /// Each file must also still have the size and content fingerprint the library knows its Photo by (it was not replaced
 /// since the scan). Protection is checked again here, whatever the plan says.
 /// </remarks>
-sealed class CleanUpRemover(SqliteConnection db, IRecycleBin recycleBin, CleanUpPlanner protection)
+sealed class CleanUpRemover(SqliteConnection db, IRecycleBin recycleBin, CleanUpProtection protection)
 {
     const int BufferSize = 1 << 20;
 
@@ -37,13 +39,13 @@ sealed class CleanUpRemover(SqliteConnection db, IRecycleBin recycleBin, CleanUp
         {
             cancellationToken.ThrowIfCancellationRequested();
             progress?.Report(new CleanUpProgress(filesDone, filesTotal, Path.GetFileName(photo.Files[0].Path)));
-            var verdicts = Compare(photo, cancellationToken);
+            var staying = Compare(photo, cancellationToken);
             foreach (var file in photo.Files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 progress?.Report(new CleanUpProgress(filesDone, filesTotal, Path.GetFileName(file.Path)));
                 filesDone++;
-                if (verdicts[file.Path] is { } reason)
+                if (staying.WhyStays(file.Path) is { } reason)
                 {
                     notRemoved.Add(new CopyNotRemoved(photo.PhotoId, file.Path, reason));
                     continue;
@@ -82,21 +84,33 @@ sealed class CleanUpRemover(SqliteConnection db, IRecycleBin recycleBin, CleanUp
         return new CleanUpResult(removed, sidecarsRemoved, bytesFreed, notRemoved);
     }
 
-    /// <summary>For each file of the Photo, null when it may be removed, or why it stays.</summary>
-    Dictionary<string, string?> Compare(PhotoToCleanUp photo, CancellationToken cancellationToken)
+    /// <summary>The files of a Photo that Clean-up leaves where they are, each with why; the others may be removed.</summary>
+    sealed class FilesStaying
     {
-        var verdicts = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, string> reasons = new(StringComparer.OrdinalIgnoreCase);
+
+        public void Add(string path, string reason) => reasons[path] = reason;
+
+        /// <summary>Why the file stays, or null when it may be removed.</summary>
+        public string? WhyStays(string path) => reasons.GetValueOrDefault(path);
+    }
+
+    /// <summary>Which files of the Photo stay, and why.</summary>
+    FilesStaying Compare(PhotoToCleanUp photo, CancellationToken cancellationToken)
+    {
+        var staying = new FilesStaying();
         var (size, fingerprint) = db.Query(null, "SELECT file_size, fingerprint FROM photos WHERE id = $id",
             r => (r.GetInt64(0), r.GetString(1)), ("$id", photo.PhotoId)).Single();
         var present = new List<FileToRemove>();
         foreach (var file in photo.Files)
         {
-            verdicts[file.Path] =
-                protection.Protection(file.Path) is { } kept ? $"Clean-up never removes a file here ({kept})."
+            var reason =
+                protection.WhyLeftAlone(file.Path) is { } kept ? $"Clean-up never removes a file here ({kept})."
                 : !File.Exists(file.Path) ? "It is no longer there."
                 : !StillThePhoto(file.Path, size, fingerprint) ? "It has changed since it was scanned."
                 : null;
-            if (verdicts[file.Path] == null) present.Add(file);
+            if (reason != null) staying.Add(file.Path, reason);
+            else present.Add(file);
         }
         var witnesses = photo.CompareWith.Where(File.Exists).ToList();
 
@@ -104,30 +118,32 @@ sealed class CleanUpRemover(SqliteConnection db, IRecycleBin recycleBin, CleanUp
         {
             if (witnesses.Count == 0)
             {
-                foreach (var file in present) verdicts[file.Path] = "Its copy in the output folder is not there.";
-                return verdicts;
+                foreach (var file in present) staying.Add(file.Path, "Its copy in the output folder is not there.");
+                return staying;
             }
             var inOutput = witnesses[0];
             foreach (var file in present)
             {
                 if (!SameBytes(file.Path, inOutput, cancellationToken))
-                    verdicts[file.Path] = $"It differs from its copy in the output folder, {inOutput}.";
+                    staying.Add(file.Path, $"It differs from its copy in the output folder, {inOutput}.");
                 else if (file.Sidecars.FirstOrDefault(s => !SidecarTravelled(s, file.Path, inOutput, cancellationToken)) is { } sidecar)
-                    verdicts[file.Path] = $"Its Sidecar {Path.GetFileName(sidecar)} differs from the one in the output folder, or is not there.";
+                    staying.Add(file.Path, $"Its Sidecar {Path.GetFileName(sidecar)} differs from the one in the output folder, or is not there.");
             }
-            return verdicts;
+            return staying;
         }
 
-        // Every other known Copy must be compared too: one that cannot be read now (a card out of the reader) holds back all.
-        if (photo.CompareWith.FirstOrDefault(c => !File.Exists(c)) is { } unreadable)
+        // The other known Copies that can be read are compared too. One that cannot be read now holds back all, except
+        // on a memory card (a card out of the reader): Clean-up never touches it, and the card workflow must not be
+        // stuck until the card is put back.
+        if (photo.CompareWith.FirstOrDefault(c => !File.Exists(c) && protection.WhyLeftAlone(c) != LeftAloneReason.MemoryCard) is { } unreadable)
         {
-            foreach (var file in present) verdicts[file.Path] = $"Another copy of this photo, {unreadable}, cannot be compared now.";
-            return verdicts;
+            foreach (var file in present) staying.Add(file.Path, $"Another copy of this photo, {unreadable}, cannot be compared now.");
+            return staying;
         }
         var reference = witnesses.Concat(present.Select(f => f.Path)).FirstOrDefault();
         if (reference != null && witnesses.Concat(present.Select(f => f.Path)).Any(other => !SameBytes(reference, other, cancellationToken)))
-            foreach (var file in present) verdicts[file.Path] = "The copies of this photo differ from each other.";
-        return verdicts;
+            foreach (var file in present) staying.Add(file.Path, "The copies of this photo differ from each other.");
+        return staying;
     }
 
     /// <summary>True when the Sidecar of the Source file has a byte-identical counterpart beside its Copy in the Output folder.</summary>
