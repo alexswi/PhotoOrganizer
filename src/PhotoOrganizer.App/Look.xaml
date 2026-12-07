@@ -17,6 +17,8 @@
     <SolidColorBrush x:Key="RejectedFill" Color="#B8443A" />
     <SolidColorBrush x:Key="RejectedText" Color="#F08A80" />
     <SolidColorBrush x:Key="KeyCapBorder" Color="#55585E" />
+    <SolidColorBrush x:Key="PhotoBackdrop" Color="#111111" />
+    <SolidColorBrush x:Key="MarkBackdrop" Color="#C7111111" />
 
     <FontFamily x:Key="Sans">Segoe UI Variable Text, Segoe UI</FontFamily>
     <FontFamily x:Key="Mono">Cascadia Mono, Consolas</FontFamily>

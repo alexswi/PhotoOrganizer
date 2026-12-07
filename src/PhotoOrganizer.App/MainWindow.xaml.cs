@@ -5,6 +5,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
+using PhotoOrganizer.App.Review;
 using PhotoOrganizer.Core;
 
 namespace PhotoOrganizer.App;
@@ -17,14 +18,15 @@ public partial class MainWindow : Window
     readonly PhotoLibrary library;
     readonly string? folderToScan;
 
-    sealed record SessionRow(string DateText, string CountText);
+    sealed record SessionRow(SessionSummary Session, string DateText, string CountText);
 
     internal MainWindow(PhotoLibrary library, string? folderToScan)
     {
         this.library = library;
         this.folderToScan = folderToScan;
         InitializeComponent();
-        SourceInitialized += (_, _) => Monitors.FillWidest(this);
+        SourceInitialized += (_, _) => Monitors.Fill(this, library.LastMonitor);
+        Closing += (_, _) => RememberMonitor();
         Loaded += async (_, _) =>
         {
             Activate();
@@ -32,6 +34,7 @@ public partial class MainWindow : Window
         };
         KeyDown += OnKey;   // bubbling, so a later screen can take Esc first
         KeyBarEntry("Choose a session", "↑", "↓");
+        KeyBarEntry("Review", "Enter");
         KeyBarEntry("Quit", "Esc");
     }
 
@@ -49,7 +52,7 @@ public partial class MainWindow : Window
             ShowStatus($"Scanning {folder} …");
             try
             {
-                var result = await Task.Run(() => library.Scan(folder));
+                var result = await InBackground(() => library.Scan(folder));
                 if (result.Unreadable.Count > 0)
                     MessageBox.Show(this, $"{result.Unreadable.Count} CR3 files could not be read and were left out.", "Scan finished");
             }
@@ -65,7 +68,7 @@ public partial class MainWindow : Window
             ShowStatus("Checking sources …");
             try
             {
-                await Task.Run(() => library.RecheckSources());
+                await InBackground(() => library.RecheckSources());
             }
             catch (Exception ex)
             {
@@ -122,6 +125,22 @@ public partial class MainWindow : Window
     static string Count(int n, string one, string many) =>
         n == 1 ? $"1 {one}" : string.Create(CultureInfo.InvariantCulture, $"{n:N0} {many}");
 
+    bool libraryBusy;
+
+    /// <summary>Runs long library work off the screen thread. The library takes one caller at a time, so nothing else touches it meanwhile.</summary>
+    async Task<T> InBackground<T>(Func<T> work)
+    {
+        libraryBusy = true;
+        try { return await Task.Run(work); }
+        finally { libraryBusy = false; }
+    }
+
+    /// <summary>Remembers the monitor the window is on, unless a scan is still running (closing mid-scan forgets it).</summary>
+    void RememberMonitor()
+    {
+        if (!libraryBusy && Monitors.Current(this) is { } monitor) library.LastMonitor = monitor;
+    }
+
     string? AskForFolder()
     {
         var dialog = new OpenFolderDialog { Title = "Choose a folder of CR3 files to scan" };
@@ -135,7 +154,7 @@ public partial class MainWindow : Window
         Summary.Text = $"{Count(totals.Photos, "photo", "photos")} in {Count(totals.Sessions, "session", "sessions")} shown"
             + $" · {Count(totals.DuplicatesHidden, "duplicate", "duplicates")} hidden";
         ShowLastCheck();
-        SessionList.ItemsSource = sessions.Select(s => new SessionRow(
+        SessionList.ItemsSource = sessions.Select(s => new SessionRow(s,
             s.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             s.PhotoCount == 1 ? "1 photo" : string.Create(CultureInfo.InvariantCulture, $"{s.PhotoCount:N0} photos"))).ToList();
         if (sessions.Count == 0)
@@ -164,6 +183,25 @@ public partial class MainWindow : Window
             Close();
             e.Handled = true;
         }
+        else if (e.Key == Key.Enter && SessionList.SelectedItem is SessionRow row)
+        {
+            OpenReview(row.Session);
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>Opens the review of a Session over the list. Esc in the review comes back to the list as it was.</summary>
+    void OpenReview(SessionSummary session)
+    {
+        var review = new ReviewScreen(library.OpenReview(session.Id));
+        review.Closed += (_, _) =>
+        {
+            ScreenOnTop.Content = null;
+            ScreenOnTop.Visibility = Visibility.Collapsed;
+            (SessionList.ItemContainerGenerator.ContainerFromItem(SessionList.SelectedItem) as ListBoxItem)?.Focus();
+        };
+        ScreenOnTop.Content = review;
+        ScreenOnTop.Visibility = Visibility.Visible;
     }
 
     void KeyBarEntry(string action, params string[] keys)
