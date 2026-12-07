@@ -67,7 +67,7 @@ sealed class FinishPlanner(SqliteConnection db, IDrives drives, DevelopedFolders
     /// <summary>The Session's Photos offered for review (not the Developed ones), in the review's order.</summary>
     List<OfferedPhoto> OfferedPhotos(long sessionId) => db.Query(null, $"""
         SELECT id, state, file_size, fingerprint FROM photos
-        WHERE session_id = $session AND id NOT IN (SELECT photo_id FROM {DevelopedFolders.PhotosView})
+        WHERE session_id = $session AND {DevelopedFolders.NotDeveloped("id")}
         ORDER BY capture_time, id
         """,
         r => new OfferedPhoto(r.GetInt64(0), (Decision)r.GetInt32(1), r.GetInt64(2), r.GetString(3)), ("$session", sessionId));

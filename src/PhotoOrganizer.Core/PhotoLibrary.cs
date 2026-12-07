@@ -263,7 +263,7 @@ public sealed class PhotoLibrary : IDisposable
     {
         var (photos, sessions, copies) = db.Query(null, $"""
             WITH shown AS (SELECT session_id FROM photos
-                           WHERE session_id IS NOT NULL AND id NOT IN (SELECT photo_id FROM {DevelopedFolders.PhotosView}))
+                           WHERE session_id IS NOT NULL AND {DevelopedFolders.NotDeveloped("id")})
             SELECT (SELECT COUNT(*) FROM shown), (SELECT COUNT(DISTINCT session_id) FROM shown), (SELECT COUNT(*) FROM copies)
             """,
             r => (r.GetInt32(0), r.GetInt32(1), r.GetInt32(2))).Single();
@@ -272,7 +272,7 @@ public sealed class PhotoLibrary : IDisposable
         var output = OutputFolder;
         var copiesOfShownPhotos = db.Query(null, $"""
             SELECT c.photo_id, c.path FROM copies c JOIN photos p ON p.id = c.photo_id
-            WHERE p.session_id IS NOT NULL AND p.id NOT IN (SELECT photo_id FROM {DevelopedFolders.PhotosView})
+            WHERE p.session_id IS NOT NULL AND {DevelopedFolders.NotDeveloped("p.id")}
             """,
             r => (PhotoId: r.GetInt64(0), Path: r.GetString(1)))
             .Where(c => output == null || !Folders.Contains(output, c.Path))
@@ -289,7 +289,7 @@ public sealed class PhotoLibrary : IDisposable
         SELECT s.id, s.name, MIN(p.capture_time), MAX(p.capture_time), COUNT(*),
                SUM(p.state = {(int)Decision.Kept}), SUM(p.state = {(int)Decision.Rejected}), SUM(p.state = {(int)Decision.Undecided})
         FROM sessions s JOIN photos p ON p.session_id = s.id
-        WHERE p.id NOT IN (SELECT photo_id FROM developed_photos)
+        WHERE {DevelopedFolders.NotDeveloped("p.id")}
         GROUP BY s.id
         ORDER BY MIN(p.capture_time) DESC, s.id DESC
         """,
@@ -315,13 +315,13 @@ public sealed class PhotoLibrary : IDisposable
         var sources = ListSources().Select(s => s.Path).ToList();
         var photos = new Dictionary<long, (DateTime Time, Camera Camera, int Orientation, List<PhotoCopy> Copies)>();
         var decisions = new Dictionary<long, Decision>();
-        foreach (var row in db.Query(null, """
+        foreach (var row in db.Query(null, $"""
             SELECT p.id, p.capture_time, p.camera_model, p.camera_serial, p.orientation, p.state,
                    c.path, c.thumb_offset, c.thumb_length, c.thumb_width, c.thumb_height,
                    c.preview_offset, c.preview_length, c.preview_width, c.preview_height,
                    c.full_offset, c.full_length, c.full_width, c.full_height
             FROM photos p LEFT JOIN copies c ON c.photo_id = p.id
-            WHERE p.session_id = $session AND p.id NOT IN (SELECT photo_id FROM developed_photos)
+            WHERE p.session_id = $session AND {DevelopedFolders.NotDeveloped("p.id")}
             ORDER BY p.id, c.id
             """,
             r => (Id: r.GetInt64(0), Time: Db.CaptureTimeFromDb(r.GetString(1)),
@@ -442,13 +442,13 @@ public sealed class PhotoLibrary : IDisposable
             SELECT s.id, s.finished_at IS NOT NULL,
                    SUM(p.state = {(int)Decision.Kept}), SUM(p.state = {(int)Decision.Rejected}), SUM(p.state = {(int)Decision.Undecided})
             FROM sessions s JOIN photos p ON p.session_id = s.id
-            WHERE p.id NOT IN (SELECT photo_id FROM developed_photos)
+            WHERE {DevelopedFolders.NotDeveloped("p.id")}
             GROUP BY s.id
             """,
             r => (Id: r.GetInt64(0), Finished: r.GetInt64(1) != 0, Counts: new DecisionCounts(r.GetInt32(2), r.GetInt32(3), r.GetInt32(4))));
 
         // The Copies are read only when some Session may be finished (which needs an Output folder), and all in one
-        // statement: every pass over developed_photos reads every Copy.
+        // statement: every pass over the Developed Photos reads every Copy.
         var judged = output != null && sessions.Any(s => s.Finished && s.Counts.Undecided == 0)
             ? JudgedCopiesOfFinishedSessions()
             : Enumerable.Empty<(long PhotoId, Decision Decision, string? Path)>().ToLookup(_ => 0L);
@@ -467,7 +467,7 @@ public sealed class PhotoLibrary : IDisposable
         SELECT p.session_id, p.id, p.state, c.path
         FROM sessions s JOIN photos p ON p.session_id = s.id LEFT JOIN copies c ON c.photo_id = p.id
         WHERE s.finished_at IS NOT NULL AND p.state IN ({(int)Decision.Kept}, {(int)Decision.Rejected})
-          AND p.id NOT IN (SELECT photo_id FROM developed_photos)
+          AND {DevelopedFolders.NotDeveloped("p.id")}
         """,
         r => (Session: r.GetInt64(0), Copy: (PhotoId: r.GetInt64(1), Decision: (Decision)r.GetInt32(2), Path: r.IsDBNull(3) ? null : r.GetString(3))))
         .ToLookup(c => c.Session, c => c.Copy);
@@ -516,9 +516,9 @@ public sealed class PhotoLibrary : IDisposable
     public IReadOnlyDictionary<long, IReadOnlyList<ReviewPhoto>> ListThumbnails(int perSession)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(perSession);
-        var chosen = db.Query(null, """
+        var chosen = db.Query(null, $"""
                 SELECT p.session_id, p.id, p.state FROM photos p
-                WHERE p.session_id IS NOT NULL AND p.id NOT IN (SELECT photo_id FROM developed_photos)
+                WHERE p.session_id IS NOT NULL AND {DevelopedFolders.NotDeveloped("p.id")}
                 ORDER BY p.session_id, p.capture_time, p.id
                 """,
                 r => (Session: r.GetInt64(0), Id: r.GetInt64(1), Rejected: (Decision)r.GetInt32(2) == Decision.Rejected))
