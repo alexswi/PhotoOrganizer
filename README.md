@@ -26,7 +26,9 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--scan 
   temporary folder**, never at the real library.
 - With an empty library the app asks for a folder to scan; `--scan <folder>` answers that question up front.
 - In the Session list Enter opens the review of the selected Session and Esc quits. In the review, F1/F2 (or Up/Down)
-  step through the Photos, F7/F8 (or Left/Right) jump between Sequences, and Esc goes back to the list.
+  step through the Photos, F7/F8 (or Left/Right) jump between Sequences, and Esc goes back to the list. The loupe
+  pane on the right shows part of the Photo at 100% (F6: 200%); click or drag on the whole Photo, or drag in the
+  loupe, to move the spot it shows.
 - The window opens on the monitor it was last on; the first time, on the widest one.
 
 ## Layout
@@ -43,9 +45,10 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--scan 
   Screens and tests call the same operations.
 - **Pure logic** sits in `Core/Grouping` (Sessions, Sequences) and is tested directly.
 - **The review** is `Core/Review`: `ReviewState` (the Session's Photos, Sequences and current Photo; every review key
-  is one call on it), `ImagePlan` (which images to load ahead and which to drop) and `PhotoImages` (reads an embedded
+  is one call on it; its `Loupe` holds the spot looked at closely and the zoom, the same for every Photo), `ImagePlan` (which images to load ahead and which to drop) and `PhotoImages` (reads an embedded
   JPEG from whichever Copy can be read, or says why none can). The screen is `App/Review/ReviewScreen`, shown over
-  the list by `MainWindow`; `App/Review/ReviewImages` decodes off the screen thread.
+  the list by `MainWindow`; `App/Review/ReviewImages` decodes off the screen thread, and `App/Review/PixelView` draws
+  part of a Photo at true 100% (one photo pixel per physical screen pixel) around the `Loupe`'s spot.
 - **CR3 reading** is `Core/Cr3/Cr3Reader`.
 - **Schema changes** are numbered SQL files in `src/PhotoOrganizer.Core/Storage/Migrations`; see the README there.
 - **Test helpers** in `tests/PhotoOrganizer.Tests/Support`: `TempLibrary` (temporary folder tree plus temporary

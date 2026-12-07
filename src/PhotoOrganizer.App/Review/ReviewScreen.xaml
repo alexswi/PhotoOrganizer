@@ -3,15 +3,16 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Focusable="True" FocusVisualStyle="{x:Null}" IsTabStop="True"
              Background="{StaticResource Ground}" UseLayoutRounding="True">
-    <!-- The review screen as drawn in the look-and-feel prototype (21:9): strip | whole photo, then the bottom bar.
-         The loupe pane (#7) and the progress line (#9) are not built yet. -->
-    <Grid>
+    <!-- The review screen as drawn in the look-and-feel prototype (21:9): strip | whole photo | loupe, then the bottom bar.
+         The progress line (#9) is not built yet. -->
+    <Grid x:Name="Layout">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="64" />
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="220" />
+            <ColumnDefinition x:Name="WholeColumn" Width="*" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
@@ -30,15 +31,35 @@
             </DockPanel>
         </Border>
 
-        <!-- Whole photo -->
+        <!-- Whole photo. The image and the marker layer get the same explicit size, so the marker sits on the photo. -->
         <Grid x:Name="PhotoArea" Grid.Row="0" Grid.Column="1" Background="{StaticResource PhotoBackdrop}" ClipToBounds="True">
-            <Image x:Name="WholePhoto" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+            <Image x:Name="WholePhoto" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Canvas x:Name="MarkerLayer" HorizontalAlignment="Center" VerticalAlignment="Center" Background="Transparent" Cursor="Cross">
+                <!-- The area the loupe shows: amber, with a thin dark edge so it shows on bright skies too -->
+                <Border x:Name="Marker" BorderBrush="#8C000000" BorderThickness="1" CornerRadius="3" IsHitTestVisible="False" Visibility="Collapsed">
+                    <Border BorderBrush="{StaticResource Amber}" BorderThickness="2" CornerRadius="2" />
+                </Border>
+            </Canvas>
             <TextBlock x:Name="Note" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="900"
                        TextWrapping="Wrap" TextAlignment="Center" FontSize="17" Foreground="{StaticResource TextSecondary}" />
         </Grid>
 
+        <!-- Loupe: part of the photo at 100% (or 200%), centred on the spot -->
+        <Border Grid.Row="0" Grid.Column="2" Background="{StaticResource PhotoBackdrop}" BorderBrush="{StaticResource Amber}" BorderThickness="2,0,0,0">
+            <Grid x:Name="LoupeArea" ClipToBounds="True">
+                <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="24,20,0,0" Padding="12,8" CornerRadius="6"
+                        Background="{StaticResource MarkBackdrop}" IsHitTestVisible="False" Panel.ZIndex="1">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="LoupeZoom" FontFamily="{StaticResource Mono}" FontSize="14" Foreground="{StaticResource Amber}" Margin="0,0,8,0" />
+                        <TextBlock x:Name="LoupeMeaning" FontSize="14" Foreground="{StaticResource TextSecondary}" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
         <!-- Bottom bar -->
-        <Border Grid.Row="1" Grid.ColumnSpan="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="20,0">
+        <Border Grid.Row="1" Grid.ColumnSpan="3" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="20,0">
             <DockPanel VerticalAlignment="Center" LastChildFill="False">
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock x:Name="SessionTitle" FontSize="15" FontWeight="SemiBold" Margin="0,0,20,0" VerticalAlignment="Center" />

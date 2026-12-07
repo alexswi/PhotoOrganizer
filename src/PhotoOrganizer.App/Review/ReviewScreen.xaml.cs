@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using PhotoOrganizer.Core.Review;
 
 namespace PhotoOrganizer.App.Review;
@@ -16,9 +17,13 @@ public partial class ReviewScreen : UserControl
     // The whole photo is decoded from the full-size JPEG only when it is shown larger than the preview's long edge.
     const int PreviewLongEdge = 1700;
     const double TileWidth = 196, TileHeight = 131, TileGap = 10;
+    // The whole photo gets at most this share of the width beside the strip, so the loupe always keeps a useful share.
+    const double WholeShare = 0.64;
 
     readonly ReviewState review;
     readonly ReviewImages images;
+    readonly PixelView loupeView;
+    bool settingSpot;
     readonly List<Tile> tiles = [];
     int stripSequence = -1;
 
@@ -32,9 +37,12 @@ public partial class ReviewScreen : UserControl
         this.review = review;
         images = new ReviewImages(review);
         InitializeComponent();
+        loupeView = new PixelView(review.Loupe);
+        LoupeArea.Children.Insert(0, loupeView);
 
         AddKey("Previous", "F1");
         AddKey("Next", "F2");
+        AddKey("Zoom", "F6");
         AddKey("Sequence", "F7", "F8");
         AddKey("Sessions", "Esc");
 
@@ -46,7 +54,33 @@ public partial class ReviewScreen : UserControl
             Keyboard.Focus(this);
             Show();
         };
-        PhotoArea.SizeChanged += (_, _) => Show();
+        Layout.SizeChanged += (_, _) => Show();
+        PhotoArea.SizeChanged += (_, _) => ShowWholePhoto();
+        review.Loupe.Changed += (_, _) => ShowLoupe();
+        loupeView.SizeChanged += (_, _) => ShowLoupe();
+        MarkerLayer.MouseLeftButtonDown += (_, e) =>
+        {
+            settingSpot = MarkerLayer.CaptureMouse();
+            SetSpotAt(e);
+        };
+        MarkerLayer.MouseMove += (_, e) => { if (settingSpot) SetSpotAt(e); };
+        MarkerLayer.MouseLeftButtonUp += (_, _) => MarkerLayer.ReleaseMouseCapture();
+        MarkerLayer.LostMouseCapture += (_, _) => settingSpot = false;
+    }
+
+    /// <summary>A click or drag on the whole photo puts the loupe's spot under the mouse.</summary>
+    void SetSpotAt(MouseEventArgs e)
+    {
+        if (MarkerLayer.ActualWidth <= 0 || MarkerLayer.ActualHeight <= 0) return;
+        var at = e.GetPosition(MarkerLayer);
+        review.Loupe.MoveSpotTo(new PhotoPoint(at.X / MarkerLayer.ActualWidth, at.Y / MarkerLayer.ActualHeight));
+    }
+
+    /// <summary>Moved to a monitor with other display scaling: 100% is a different number of DIPs there.</summary>
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        Show();
     }
 
     void OnKey(object sender, KeyEventArgs e)
@@ -57,6 +91,7 @@ public partial class ReviewScreen : UserControl
         {
             case Key.F1 or Key.Up: review.PreviousPhoto(); break;
             case Key.F2 or Key.Down: review.NextPhoto(); break;
+            case Key.F6: review.Loupe.ToggleZoom(); break;
             case Key.F7 or Key.Left: review.PreviousSequence(); break;
             case Key.F8 or Key.Right: review.NextSequence(); break;
             case Key.Escape:
@@ -88,9 +123,11 @@ public partial class ReviewScreen : UserControl
             : string.Create(CultureInfo.InvariantCulture, $"{sequence.Count} photos in {span.TotalSeconds:0.00} s");
 
         ShowStrip();
+        SizeWholeColumn();
         images.FitEdge = FitEdge();
-        images.Refresh(sharpen: images.FitEdge > PreviewLongEdge);
+        images.Refresh(sharpen: images.FitEdge > PreviewLongEdge, everyPixel: true);
         ShowWholePhoto();
+        ShowLoupe();
     }
 
     static string SessionTitleOf(Core.SessionSummary session)
@@ -99,27 +136,54 @@ public partial class ReviewScreen : UserControl
         return string.IsNullOrWhiteSpace(session.Name) ? date : $"{date} {session.Name}";
     }
 
+    /// <summary>The width the whole photo may take: a share of what is left beside the strip.</summary>
+    double WholeWidthAvailable => Math.Max(0, (Layout.ActualWidth - Layout.ColumnDefinitions[0].ActualWidth) * WholeShare);
+
     /// <summary>
-    /// The long edge, in physical pixels, of a 3:2 landscape photo shown whole in the photo area. It depends on the
-    /// area only, so it stays the same from Photo to Photo and the sharper images decoded ahead stay usable.
+    /// Gives the whole photo the width it needs at full height, up to its share; the loupe takes the rest. A portrait
+    /// Photo leaves the loupe more room.
+    /// </summary>
+    void SizeWholeColumn()
+    {
+        var size = Loupe.UprightSize(review.CurrentPhoto);
+        double aspect = size is { } s ? (double)s.Width / s.Height : 1.5;
+        double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double width = Math.Floor(Math.Min(PhotoArea.ActualHeight * aspect, WholeWidthAvailable) * dpi) / dpi;
+        if (width > 0 && Math.Abs(WholeColumn.Width.Value - width) > 0.01) WholeColumn.Width = new GridLength(width);
+    }
+
+    /// <summary>
+    /// The long edge, in physical pixels, of a 3:2 landscape photo shown whole. It depends on the window only, not on
+    /// the current Photo, so it stays the same from Photo to Photo and the sharper images decoded ahead stay usable.
     /// </summary>
     int FitEdge()
     {
         var scale = VisualTreeHelper.GetDpi(this);
-        double width = PhotoArea.ActualWidth * scale.DpiScaleX, height = PhotoArea.ActualHeight * scale.DpiScaleY;
+        double width = WholeWidthAvailable * scale.DpiScaleX, height = PhotoArea.ActualHeight * scale.DpiScaleY;
         return (int)Math.Round(Math.Min(width, height * 1.5));
     }
 
+    /// <summary>The current Photo's size upright: from the library, else from whatever image of it is shown.</summary>
+    PixelSize? CurrentSize(BitmapSource? shown) =>
+        Loupe.UprightSize(review.CurrentPhoto) ?? (shown != null ? new PixelSize(shown.PixelWidth, shown.PixelHeight) : null);
+
     void ShowWholePhoto()
     {
+        if (!IsLoaded) return;
         int current = review.Current;
         // The sharper image if it is there, else the preview at once, else whatever is decoded.
         var shown = images.Get(current, ImageLevel.Fit) is { Bitmap: not null } fit ? fit
             : images.Get(current, ImageLevel.Preview) ?? images.Get(current, ImageLevel.Fit) ?? images.Get(current, ImageLevel.Thumbnail);
-        if (shown?.Bitmap is { } bitmap)
+        if (shown?.Bitmap is { } bitmap && CurrentSize(bitmap) is { } size)
         {
             if (!ReferenceEquals(WholePhoto.Source, bitmap)) WholePhoto.Source = bitmap;
             Note.Visibility = Visibility.Collapsed;
+            // Laid out explicitly, in whole screen pixels, so the marker layer can be given exactly the same rectangle.
+            double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX, aspect = (double)size.Width / size.Height;
+            double width = Math.Min(PhotoArea.ActualWidth, PhotoArea.ActualHeight * aspect);
+            double fitWidth = Math.Round(width * dpi) / dpi, fitHeight = Math.Round(width / aspect * dpi) / dpi;
+            WholePhoto.Width = MarkerLayer.Width = fitWidth;
+            WholePhoto.Height = MarkerLayer.Height = fitHeight;
         }
         else
         {
@@ -127,6 +191,40 @@ public partial class ReviewScreen : UserControl
             Note.Text = shown?.Problem is { } problem ? $"This photo can't be shown.\n{problem}" : "";
             Note.Visibility = shown?.Problem != null ? Visibility.Visible : Visibility.Collapsed;
         }
+        ShowMarker();
+    }
+
+    /// <summary>The loupe pane, at the current spot and zoom, from the sharpest image of the current Photo there is.</summary>
+    void ShowLoupe()
+    {
+        if (!IsLoaded) return;
+        int current = review.Current;
+        var full = images.Get(current, ImageLevel.Full)?.Bitmap;
+        // Until every pixel is decoded, the sharper image or the preview is stretched to 100% in its place.
+        // (Not the thumbnail: it is 4:3 with black bands, so it would not line up with the Photo.)
+        var bitmap = full ?? images.Get(current, ImageLevel.Fit)?.Bitmap ?? images.Get(current, ImageLevel.Preview)?.Bitmap;
+        loupeView.Show(CurrentSize(bitmap), bitmap, everyPixel: full != null);
+        bool exact = review.Loupe.Magnification == 1;
+        LoupeZoom.Text = exact ? "100%" : "200%";
+        LoupeMeaning.Text = exact ? "one photo pixel per screen pixel" : "each photo pixel on 2 × 2 screen pixels";
+        ShowMarker();
+    }
+
+    /// <summary>The marker on the whole photo: the area the loupe shows, which follows the spot and the zoom.</summary>
+    void ShowMarker()
+    {
+        if (WholePhoto.Source is not BitmapSource shown || CurrentSize(shown) is not { } size || loupeView.Area is not { } area)
+        {
+            Marker.Visibility = Visibility.Collapsed;
+            return;
+        }
+        double scaleX = MarkerLayer.Width / size.Width, scaleY = MarkerLayer.Height / size.Height;
+        // The dark edge sits one DIP outside the amber line.
+        Canvas.SetLeft(Marker, area.Left * scaleX - 1);
+        Canvas.SetTop(Marker, area.Top * scaleY - 1);
+        Marker.Width = area.Width * scaleX + 2;
+        Marker.Height = area.Height * scaleY + 2;
+        Marker.Visibility = Visibility.Visible;
     }
 
     void ShowStrip()
@@ -208,7 +306,9 @@ public partial class ReviewScreen : UserControl
     void OnImageLoaded(ImageRequest request, DecodedImage image)
     {
         if (request.Level == ImageLevel.Thumbnail) SetThumbnail(request.Index);
-        if (request.Index == review.Current) ShowWholePhoto();
+        if (request.Index != review.Current) return;
+        ShowWholePhoto();
+        ShowLoupe();
     }
 
     void AddKey(string action, params string[] keys)
