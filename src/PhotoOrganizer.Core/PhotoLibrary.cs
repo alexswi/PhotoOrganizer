@@ -1,4 +1,6 @@
 using Microsoft.Data.Sqlite;
+using PhotoOrganizer.Core.Cr3;
+using PhotoOrganizer.Core.Review;
 using PhotoOrganizer.Core.Scanning;
 using PhotoOrganizer.Core.Storage;
 
@@ -83,6 +85,40 @@ public sealed class PhotoLibrary : IDisposable
         """,
         r => new SessionSummary(r.GetInt64(0), r.IsDBNull(1) ? null : r.GetString(1),
             Db.CaptureTimeFromDb(r.GetString(2)), Db.CaptureTimeFromDb(r.GetString(3)), r.GetInt32(4)));
+
+    /// <summary>
+    /// Opens a Session for review: its Photos in capture order, split into Sequences, on its first Photo.
+    /// The result is a snapshot that needs nothing more from the library, so the review can read image files
+    /// from other threads while the library stays on the screen's thread.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">There is no Session with this id, or it has no Photos.</exception>
+    public ReviewState OpenReview(long sessionId)
+    {
+        var session = ListSessions().FirstOrDefault(s => s.Id == sessionId)
+            ?? throw new KeyNotFoundException($"There is no Session {sessionId}.");
+        var photos = new Dictionary<long, (DateTime Time, Camera Camera, int Orientation, List<PhotoCopy> Copies)>();
+        foreach (var row in db.Query(null, """
+            SELECT p.id, p.capture_time, p.camera_model, p.camera_serial, p.orientation,
+                   c.path, c.thumb_offset, c.thumb_length, c.thumb_width, c.thumb_height,
+                   c.preview_offset, c.preview_length, c.preview_width, c.preview_height,
+                   c.full_offset, c.full_length, c.full_width, c.full_height
+            FROM photos p LEFT JOIN copies c ON c.photo_id = p.id
+            WHERE p.session_id = $session
+            ORDER BY p.id, c.id
+            """,
+            r => (Id: r.GetInt64(0), Time: Db.CaptureTimeFromDb(r.GetString(1)),
+                  Camera: new Camera(r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3)), Orientation: r.GetInt32(4),
+                  Copy: r.IsDBNull(5) ? null : new PhotoCopy(r.GetString(5),
+                      new EmbeddedJpeg(r.GetInt64(6), r.GetInt32(7), r.GetInt32(8), r.GetInt32(9)),
+                      new EmbeddedJpeg(r.GetInt64(10), r.GetInt32(11), r.GetInt32(12), r.GetInt32(13)),
+                      new EmbeddedJpeg(r.GetInt64(14), r.GetInt32(15), r.GetInt32(16), r.GetInt32(17)))),
+            ("$session", sessionId)))
+        {
+            if (!photos.TryGetValue(row.Id, out var photo)) photos[row.Id] = photo = (row.Time, row.Camera, row.Orientation, []);
+            if (row.Copy != null) photo.Copies.Add(row.Copy);
+        }
+        return new ReviewState(session, photos.Select(p => new ReviewPhoto(p.Key, p.Value.Time, p.Value.Camera, p.Value.Orientation, p.Value.Copies)));
+    }
 
     /// <summary>The Sources, in the order they were added.</summary>
     public IReadOnlyList<Source> ListSources() =>
