@@ -2,8 +2,11 @@ using PhotoOrganizer.Core.Cr3;
 
 namespace PhotoOrganizer.Core.Review;
 
-/// <summary>One Copy of a Photo as the review reads its images: the file and where its embedded JPEGs sit.</summary>
-public sealed record PhotoCopy(string Path, EmbeddedJpeg Thumbnail, EmbeddedJpeg Preview, EmbeddedJpeg FullSize);
+/// <summary>
+/// One Copy of a Photo as the review reads its images: the file, where its embedded JPEGs sit, and the Source
+/// it was found in (null if no known Source holds it), so the review can say a card is not connected.
+/// </summary>
+public sealed record PhotoCopy(string Path, EmbeddedJpeg Thumbnail, EmbeddedJpeg Preview, EmbeddedJpeg FullSize, string? Source = null);
 
 /// <summary>
 /// A Photo as the review shows it. <see cref="Copies"/> are the files known to hold it, in the order the review

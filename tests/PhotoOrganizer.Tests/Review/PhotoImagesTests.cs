@@ -65,6 +65,39 @@ public class PhotoImagesTests : IDisposable
     }
 
     [Fact]
+    public void A_photo_whose_last_copy_was_found_gone_by_the_recheck_is_reviewed_with_a_note()
+    {
+        t.Photo("card/IMG_0001.CR3", "2025-08-12 09:00:00");
+        var gone = t.Photo("card/IMG_0002.CR3", "2025-08-12 09:00:00.1");
+        t.Library.Scan(t.PathOf("card"));
+        File.Delete(gone);
+        t.Library.RecheckSources();
+
+        var review = t.Library.OpenReview(Assert.Single(t.Library.ListSessions()).Id);
+
+        Assert.Equal(2, review.Photos.Count);
+        Assert.Null(review.Photos[1].FileName);
+        var error = Assert.Throws<PhotoUnreadableException>(() => PhotoImages.Read(review.Photos[1], EmbeddedImage.Preview));
+        Assert.Equal("No copy of this photo is left.", error.Message);
+        Assert.NotNull(PhotoImages.Read(review.Photos[0], EmbeddedImage.Preview));
+    }
+
+    [Fact]
+    public void A_photo_on_a_source_that_is_not_connected_says_which_source()
+    {
+        t.Photo("card_2/IMG_0001.CR3", "2025-08-12 09:00:00");
+        t.Library.Scan(t.PathOf("card_2"));
+        Directory.Move(t.PathOf("card_2"), t.PathOf("drawer"));   // the card is taken out of the reader
+        t.Library.RecheckSources();
+
+        var photo = Assert.Single(t.Library.OpenReview(Assert.Single(t.Library.ListSessions()).Id).Photos);
+
+        Assert.Equal("IMG_0001.CR3", photo.FileName);
+        var error = Assert.Throws<PhotoUnreadableException>(() => PhotoImages.Read(photo, EmbeddedImage.Preview));
+        Assert.StartsWith($"{t.PathOf("card_2")} is not connected", error.Message);
+    }
+
+    [Fact]
     public void A_copy_on_a_drive_that_is_not_connected_says_so()
     {
         var drive = "ZYXWVUTSRQPONMLKJIHG".Select(letter => $@"{letter}:\").First(root => !Directory.Exists(root));

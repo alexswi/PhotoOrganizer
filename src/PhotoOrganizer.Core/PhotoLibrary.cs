@@ -170,6 +170,7 @@ public sealed class PhotoLibrary : IDisposable
     {
         var session = ListSessions().FirstOrDefault(s => s.Id == sessionId)
             ?? throw new KeyNotFoundException($"There is no Session {sessionId}.");
+        var sources = ListSources().Select(s => s.Path).ToList();
         var photos = new Dictionary<long, (DateTime Time, Camera Camera, int Orientation, List<PhotoCopy> Copies)>();
         foreach (var row in db.Query(null, """
             SELECT p.id, p.capture_time, p.camera_model, p.camera_serial, p.orientation,
@@ -185,7 +186,8 @@ public sealed class PhotoLibrary : IDisposable
                   Copy: r.IsDBNull(5) ? null : new PhotoCopy(r.GetString(5),
                       new EmbeddedJpeg(r.GetInt64(6), r.GetInt32(7), r.GetInt32(8), r.GetInt32(9)),
                       new EmbeddedJpeg(r.GetInt64(10), r.GetInt32(11), r.GetInt32(12), r.GetInt32(13)),
-                      new EmbeddedJpeg(r.GetInt64(14), r.GetInt32(15), r.GetInt32(16), r.GetInt32(17)))),
+                      new EmbeddedJpeg(r.GetInt64(14), r.GetInt32(15), r.GetInt32(16), r.GetInt32(17)),
+                      SourceOf(r.GetString(5), sources))),
             ("$session", sessionId)))
         {
             if (!photos.TryGetValue(row.Id, out var photo)) photos[row.Id] = photo = (row.Time, row.Camera, row.Orientation, []);
@@ -193,6 +195,12 @@ public sealed class PhotoLibrary : IDisposable
         }
         return new ReviewState(session, photos.Select(p => new ReviewPhoto(p.Key, p.Value.Time, p.Value.Camera, p.Value.Orientation, p.Value.Copies)));
     }
+
+    /// <summary>The innermost Source folder holding <paramref name="path"/>, or null.</summary>
+    static string? SourceOf(string path, List<string> sources) =>
+        sources
+            .Where(s => path.StartsWith(Path.EndsInDirectorySeparator(s) ? s : s + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            .MaxBy(s => s.Length);
 
     /// <summary>The device name of the monitor the window was last on, or null before the window was first placed.</summary>
     public string? LastMonitor

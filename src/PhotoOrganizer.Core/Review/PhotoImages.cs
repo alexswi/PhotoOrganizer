@@ -47,7 +47,7 @@ public static class PhotoImages
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                firstReason ??= Reason(copy.Path, e);
+                firstReason ??= Reason(copy, e);
             }
         }
         throw new PhotoUnreadableException(firstReason!);
@@ -66,10 +66,14 @@ public static class PhotoImages
         return bytes;
     }
 
-    static string Reason(string path, Exception e)
+    static string Reason(PhotoCopy copy, Exception e)
     {
-        var root = Path.GetPathRoot(path);
-        if (!string.IsNullOrEmpty(root) && !Directory.Exists(root)) return $"{root} is not connected, so {path} can't be read.";
+        var path = copy.Path;
+        // A Source that is not there (a card out of the reader) is not the same as a file that was deleted.
+        var missing = copy.Source is { } source && !Directory.Exists(source) ? source
+            : Path.GetPathRoot(path) is { Length: > 0 } root && !Directory.Exists(root) ? root
+            : null;
+        if (missing != null) return $"{missing} is not connected, so {path} can't be read.";
         return e switch
         {
             FileNotFoundException or DirectoryNotFoundException => $"{path} is gone.",
