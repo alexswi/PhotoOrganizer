@@ -4,7 +4,6 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
-using Microsoft.Win32;
 using PhotoOrganizer.App.Review;
 using PhotoOrganizer.Core;
 
@@ -16,14 +15,12 @@ namespace PhotoOrganizer.App;
 public partial class MainWindow : Window
 {
     readonly PhotoLibrary library;
-    readonly string? folderToScan;
 
     sealed record SessionRow(SessionSummary Session, string DateText, string CountText);
 
-    internal MainWindow(PhotoLibrary library, string? folderToScan)
+    internal MainWindow(PhotoLibrary library)
     {
         this.library = library;
-        this.folderToScan = folderToScan;
         InitializeComponent();
         SourceInitialized += (_, _) => Monitors.Fill(this, library.LastMonitor);
         Closing += (_, _) => RememberMonitor();
@@ -33,49 +30,122 @@ public partial class MainWindow : Window
             await StartAsync();
         };
         KeyDown += OnKey;   // bubbling, so a later screen can take Esc first
-        KeyBarEntry("Choose a session", "↑", "↓");
-        KeyBarEntry("Review", "Enter");
-        KeyBarEntry("Quit", "Esc");
+        FirstRun.ScanRequested += () => _ = ScanAsync();
+        FirstRun.CancelRequested += () => scan?.Cancel();
     }
 
     async Task StartAsync()
     {
-        if (library.IsEmpty)
+        // With no Output folder or no Source yet, the first run: nothing is read from the disks until Scan is pressed.
+        if (library.OutputFolder == null || library.IsEmpty)
         {
-            // Stopgap until the first-run screen (#4): ask for one folder.
-            var folder = folderToScan ?? AskForFolder();
-            if (folder == null)
-            {
-                ShowStatus("No folder was chosen. Start the app again to choose one.");
-                return;
-            }
-            ShowStatus($"Scanning {folder} …");
-            try
-            {
-                var result = await InBackground(() => library.Scan(folder));
-                if (result.Unreadable.Count > 0)
-                    MessageBox.Show(this, $"{result.Unreadable.Count} CR3 files could not be read and were left out.", "Scan finished");
-            }
-            catch (Exception ex)
-            {
-                ShowStatus($"The scan of {folder} failed: {ex.Message}");
-                return;
-            }
+            ShowFirstRun();
+            return;
         }
+        // Re-check every known Source once, then show the list. Nothing watches the disk afterwards.
+        OutputFolderPath.Text = library.OutputFolder;
+        ShowStatus("Checking sources …");
+        await ScanAsync();
+    }
+
+    /// <summary>The scan running now, if any. While it runs the library is busy on another thread: no other call is made.</summary>
+    RunningScan? scan;
+
+    /// <summary>Set when the window was asked to close during a scan: it closes once the cancelled scan has stopped.</summary>
+    bool closeWhenScanEnds;
+
+    /// <summary>
+    /// Scans the Sources (the Scan button, and the re-check on start). Started from the first-run screen, its progress
+    /// takes the place of that screen's Scan button; started from the Session list, it takes the place of the header's
+    /// Scan button while the list waits. The Session list is shown when the scan ends.
+    /// </summary>
+    async Task ScanAsync()
+    {
+        if (scan != null) return;
+        bool fromFirstRun = FirstRun.Visibility == Visibility.Visible;
+        if (fromFirstRun)
+            FirstRun.ShowScanning();
         else
         {
-            // Re-check every known Source once, then show the list. Nothing watches the disk afterwards.
-            ShowStatus("Checking sources …");
-            try
-            {
-                await InBackground(() => library.RecheckSources());
-            }
-            catch (Exception ex)
-            {
-                checkFailure = ex.Message;
-            }
+            ShowStatus("Scanning the sources …");
+            SourcesChecked.Visibility = ScanButton.Visibility = Visibility.Collapsed;
+            HeaderScanning.Visibility = Visibility.Visible;
+            HeaderScanText.Text = "Starting …";
         }
+        SetKeyBar(("Cancel the scan", ["Esc"]));
+
+        scan = RunningScan.Start(library, p =>
+        {
+            if (fromFirstRun) FirstRun.ShowProgress(p);
+            else HeaderScanText.Text = string.Create(CultureInfo.InvariantCulture, $"{p.FilesFound:N0} raw files found · Reading {p.Folder}");
+        });
+        string? failure = null;
+        try
+        {
+            await scan.Finished;
+        }
+        catch (Exception ex)
+        {
+            failure = ex.Message;
+        }
+        bool cancelled = scan.IsCancelled;
+        scan = null;
+        SourcesChecked.Visibility = ScanButton.Visibility = Visibility.Visible;
+        HeaderScanning.Visibility = Visibility.Collapsed;
+        if (closeWhenScanEnds)
+        {
+            Close();
+            return;
+        }
+
+        if (fromFirstRun && (cancelled || failure != null))
+        {
+            FirstRun.ShowIdle(cancelled
+                ? "The scan was cancelled. What it found so far is kept; Scan again to find the rest."
+                : $"The scan failed: {failure}");
+            ShowFirstRunKeys();
+            return;
+        }
+        checkFailure = failure;
+        ShowSessionList();
+    }
+
+    void ShowFirstRun()
+    {
+        FirstRun.Visibility = Visibility.Visible;
+        FirstRun.Open(library);
+        ShowFirstRunKeys();
+    }
+
+    void ShowSessionList()
+    {
+        FirstRun.Visibility = Visibility.Collapsed;
+        OutputFolderPath.Text = library.OutputFolder;
+        SetKeyBar(("Choose a session", ["↑", "↓"]), ("Review", ["Enter"]), ("Scan", ["S"]), ("Where to look", ["W"]), ("Quit", ["Esc"]));
         ShowSessions();
+    }
+
+    void ShowFirstRunKeys()
+    {
+        bool canGoBack = library.OutputFolder != null && !library.IsEmpty;
+        SetKeyBar(("Next choice", ["Tab"]), ("Tick or untick", ["Space"]), ("Scan", ["Enter"]),
+            (canGoBack ? "Back to the sessions" : "Quit", ["Esc"]));
+    }
+
+    void OnScanClick(object sender, RoutedEventArgs e) => _ = ScanAsync();
+
+    void OnCancelScanClick(object sender, RoutedEventArgs e) => scan?.Cancel();
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (scan != null)
+        {
+            // The library is in use on the scanning thread: stop the scan first, then close.
+            closeWhenScanEnds = true;
+            scan.Cancel();
+            e.Cancel = true;
+        }
+        base.OnClosing(e);
     }
 
     /// <summary>Set when the re-check on start failed; the list is shown anyway, from the database.</summary>
@@ -125,26 +195,13 @@ public partial class MainWindow : Window
     static string Count(int n, string one, string many) =>
         n == 1 ? $"1 {one}" : string.Create(CultureInfo.InvariantCulture, $"{n:N0} {many}");
 
-    bool libraryBusy;
-
-    /// <summary>Runs long library work off the screen thread. The library takes one caller at a time, so nothing else touches it meanwhile.</summary>
-    async Task<T> InBackground<T>(Func<T> work)
-    {
-        libraryBusy = true;
-        try { return await Task.Run(work); }
-        finally { libraryBusy = false; }
-    }
-
-    /// <summary>Remembers the monitor the window is on, unless a scan is still running (closing mid-scan forgets it).</summary>
+    /// <summary>
+    /// Remembers the monitor the window is on. Not while a scan is running: the library is busy on the scanning thread
+    /// (closing then cancels the scan and closes again once it has stopped).
+    /// </summary>
     void RememberMonitor()
     {
-        if (!libraryBusy && Monitors.Current(this) is { } monitor) library.LastMonitor = monitor;
-    }
-
-    string? AskForFolder()
-    {
-        var dialog = new OpenFolderDialog { Title = "Choose a folder of CR3 files to scan" };
-        return dialog.ShowDialog(this) == true ? dialog.FolderName : null;
+        if (scan == null && Monitors.Current(this) is { } monitor) library.LastMonitor = monitor;
     }
 
     void ShowSessions()
@@ -178,16 +235,55 @@ public partial class MainWindow : Window
 
     void OnKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape)
+        if (scan != null)
         {
-            Close();
+            // While a scan runs, Esc cancels it and nothing else answers.
+            if (e.Key == Key.Escape) scan.Cancel();
             e.Handled = true;
+            return;
         }
-        else if (e.Key == Key.Enter && SessionList.SelectedItem is SessionRow row)
+        if (FirstRun.Visibility == Visibility.Visible)
         {
-            OpenReview(row.Session);
-            e.Handled = true;
+            if (e.Key == Key.Escape)
+            {
+                if (library.OutputFolder != null && !library.IsEmpty) ShowSessionList();
+                else Close();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Enter && FirstRun.CanScan)
+            {
+                _ = ScanAsync();
+                e.Handled = true;
+            }
+            return;
         }
+        if (Keyboard.Modifiers != ModifierKeys.None) return;
+        switch (e.Key)
+        {
+            case Key.Escape:
+                Close();
+                e.Handled = true;
+                break;
+            case Key.S:
+                _ = ScanAsync();
+                e.Handled = true;
+                break;
+            case Key.W:
+                ShowFirstRun();
+                e.Handled = true;
+                break;
+            case Key.Enter when SessionList.SelectedItem is SessionRow row:
+                OpenReview(row.Session);
+                e.Handled = true;
+                break;
+        }
+    }
+
+    /// <summary>Replaces the key bar with these entries: what the key does, then its key caps.</summary>
+    void SetKeyBar(params (string Action, string[] Keys)[] entries)
+    {
+        KeyBar.Children.Clear();
+        foreach (var (action, keys) in entries) KeyBarEntry(action, keys);
     }
 
     /// <summary>Opens the review of a Session over the list. Esc in the review comes back to the list as it was.</summary>
