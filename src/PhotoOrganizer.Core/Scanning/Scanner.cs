@@ -14,16 +14,31 @@ sealed class Scanner(SqliteConnection db)
         var root = NormalizeFolder(folder);
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"Folder not found: {root}");
 
-        int found = 0, newCopies = 0, newPhotos = 0;
-        var unreadable = new List<UnreadableFile>();
         using var tx = db.BeginTransaction();
         db.Execute(tx, "INSERT INTO sources (path, added_at) VALUES ($path, $at) ON CONFLICT(path) DO NOTHING",
             ("$path", root), ("$at", DateTime.UtcNow.ToString("O")));
 
+        var walk = Walk(tx, root, cancellationToken);
+
+        ProposeSessions(tx);
+        tx.Commit();
+        cancellationToken.ThrowIfCancellationRequested();
+        return new ScanResult(walk.Present.Count, walk.NewCopies, walk.NewPhotos, walk.Unreadable);
+    }
+
+    /// <summary>What one walk of a folder did. <see cref="Present"/> holds every CR3 file enumerated, read or not.</summary>
+    sealed record WalkResult(HashSet<string> Present, int NewCopies, int NewPhotos, List<UnreadableFile> Unreadable, bool Completed);
+
+    WalkResult Walk(SqliteTransaction tx, string root, CancellationToken cancellationToken)
+    {
+        int newCopies = 0, newPhotos = 0;
+        var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unreadable = new List<UnreadableFile>();
+        bool completed = true;
         foreach (var path in Cr3Files(root))
         {
-            if (cancellationToken.IsCancellationRequested) break;
-            found++;
+            if (cancellationToken.IsCancellationRequested) { completed = false; break; }
+            present.Add(path);
             var file = new FileInfo(path);
             var modified = file.LastWriteTimeUtc.ToString("O");
             var known = db.Scalar(tx, "SELECT 1 FROM copies WHERE path = $path AND file_size = $size AND modified_utc = $modified",
@@ -48,11 +63,55 @@ sealed class Scanner(SqliteConnection db)
             if (isNew) newPhotos++;
             if (RecordCopy(tx, path, file.Length, modified, photoId, cr3)) newCopies++;
         }
+        return new WalkResult(present, newCopies, newPhotos, unreadable, completed);
+    }
+
+    /// <summary>
+    /// Re-checks one known Source. A Source whose folder cannot be found is not connected: its Copies are kept.
+    /// Otherwise new files are recorded, and the Copies under the folder that the walk no longer found are dropped;
+    /// their Photos stay. Copies are only dropped after a walk that ran to the end with the folder still there.
+    /// </summary>
+    public FolderCheck Recheck(string root, CancellationToken cancellationToken)
+    {
+        if (!Directory.Exists(root)) return FolderCheck.NotConnected;
+
+        using var tx = db.BeginTransaction();
+        WalkResult walk;
+        try
+        {
+            walk = Walk(tx, root, cancellationToken);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // The folder went away during the walk (a card pulled out): nothing from this walk is kept.
+            return FolderCheck.NotConnected;
+        }
+
+        int gone = 0;
+        if (walk.Completed && Directory.Exists(root))
+            gone = DropGoneCopies(tx, root, walk.Present);
 
         ProposeSessions(tx);
         tx.Commit();
         cancellationToken.ThrowIfCancellationRequested();
-        return new ScanResult(found, newCopies, newPhotos, unreadable);
+        return new FolderCheck(true, walk.NewCopies, walk.NewPhotos, gone, walk.Unreadable.Count);
+    }
+
+    public sealed record FolderCheck(bool Connected, int NewCopies, int NewPhotos, int GoneCopies, int Unreadable)
+    {
+        public static readonly FolderCheck NotConnected = new(false, 0, 0, 0, 0);
+    }
+
+    /// <summary>Drops every Copy under <paramref name="root"/> that is not in <paramref name="present"/>. Matched in code, not with SQL LIKE, since paths hold '_'.</summary>
+    int DropGoneCopies(SqliteTransaction tx, string root, HashSet<string> present)
+    {
+        var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
+        var gone = db.Query(tx, "SELECT id, path FROM copies", r => (Id: r.GetInt64(0), Path: r.GetString(1)))
+            .Where(c => c.Path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && !present.Contains(c.Path))
+            .ToList();
+        foreach (var copy in gone)
+            db.Execute(tx, "DELETE FROM copies WHERE id = $id", ("$id", copy.Id));
+        return gone.Count;
     }
 
     static string NormalizeFolder(string folder)

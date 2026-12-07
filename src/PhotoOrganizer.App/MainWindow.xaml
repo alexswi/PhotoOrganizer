@@ -17,10 +17,16 @@
 
         <!-- Header -->
         <Border Grid.Row="0" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="40,0">
+            <Grid>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="Sessions" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Bottom" Margin="0,0,28,0" />
                 <TextBlock x:Name="Summary" Foreground="{StaticResource TextTertiary}" VerticalAlignment="Bottom" Margin="0,0,0,3" />
             </StackPanel>
+            <!-- Right side of the header: when the Sources were last checked and what that check found -->
+            <StackPanel x:Name="HeaderRight" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <TextBlock x:Name="SourcesChecked" Foreground="{StaticResource TextTertiary}" VerticalAlignment="Center" />
+            </StackPanel>
+            </Grid>
         </Border>
 
         <!-- Session list -->
