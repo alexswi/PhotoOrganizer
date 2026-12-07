@@ -5,7 +5,8 @@
              Focusable="True" FocusVisualStyle="{x:Null}" IsTabStop="True"
              Background="{StaticResource Ground}" UseLayoutRounding="True">
     <!-- The review screen as drawn in the look-and-feel prototype (21:9): strip | whole photo | loupe, then the bottom bar.
-         The progress line of the Session runs along the bottom edge. -->
+         The progress line of the Session runs along the bottom edge. On a monitor that isn't wide (16:9) the loupe column
+         is closed: the strip and the whole photo fill the screen, and F6 shows the photo at 100% with a navigator. -->
     <Grid x:Name="Layout">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
@@ -15,7 +16,7 @@
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="220" />
             <ColumnDefinition x:Name="WholeColumn" Width="*" />
-            <ColumnDefinition Width="*" />
+            <ColumnDefinition x:Name="LoupeColumn" Width="*" />
         </Grid.ColumnDefinitions>
 
         <!-- Strip: the Photos of the current Sequence -->
@@ -43,16 +44,36 @@
                     <Border BorderBrush="{StaticResource Amber}" BorderThickness="2" CornerRadius="2" />
                 </Border>
             </Canvas>
+            <!-- Without the loupe pane, F6: the photo at 100% in place of the whole photo (a PixelView, added from code) -->
+            <Grid x:Name="PixelsInPlace" Visibility="Collapsed" />
+            <!-- ... with the whole photo small in a corner, and a marker over the area on screen -->
+            <Border x:Name="Navigator" Visibility="Collapsed" IsHitTestVisible="False" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    Margin="24" Width="300" Height="200" BorderBrush="{StaticResource KeyCapBorder}" BorderThickness="1" CornerRadius="4"
+                    Background="{StaticResource PhotoBackdrop}" ClipToBounds="True">
+                <Grid>
+                    <Image x:Name="NavigatorPhoto" Stretch="Fill" ClipToBounds="True" RenderOptions.BitmapScalingMode="HighQuality"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Canvas x:Name="NavigatorMarkerLayer" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Border x:Name="NavigatorMarker" BorderBrush="{StaticResource Amber}" BorderThickness="2" />
+                    </Canvas>
+                </Grid>
+            </Border>
             <TextBlock x:Name="Note" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="900"
                        TextWrapping="Wrap" TextAlignment="Center" FontSize="17" Foreground="{StaticResource TextSecondary}" />
             <!-- The decision on the current Photo -->
-            <Border x:Name="DecisionBadge" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="24" Padding="14,8" CornerRadius="6">
-                <TextBlock x:Name="DecisionText" FontSize="15" />
-            </Border>
+            <StackPanel Orientation="Horizontal" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="24">
+                <Border x:Name="DecisionBadge" Padding="14,8" CornerRadius="6">
+                    <TextBlock x:Name="DecisionText" FontSize="15" />
+                </Border>
+                <!-- Without the loupe pane: whether the photo is shown whole or at 100% -->
+                <Border x:Name="ZoomChip" Visibility="Collapsed" Margin="10,0,0,0" Padding="12,8" CornerRadius="6" Background="{StaticResource MarkBackdrop}" VerticalAlignment="Center">
+                    <TextBlock x:Name="ZoomChipText" FontFamily="{StaticResource Mono}" FontSize="14" Foreground="{StaticResource Amber}" />
+                </Border>
+            </StackPanel>
         </Grid>
 
         <!-- Loupe: part of the photo at 100% (or 200%), centred on the spot -->
-        <Border Grid.Row="0" Grid.Column="2" Background="{StaticResource PhotoBackdrop}" BorderBrush="{StaticResource Amber}" BorderThickness="2,0,0,0">
+        <Border x:Name="LoupePane" Grid.Row="0" Grid.Column="2" Background="{StaticResource PhotoBackdrop}" BorderBrush="{StaticResource Amber}" BorderThickness="2,0,0,0">
             <Grid x:Name="LoupeArea" ClipToBounds="True">
                 <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="24,20,0,0" Padding="12,8" CornerRadius="6"
                         Background="{StaticResource MarkBackdrop}" IsHitTestVisible="False" Panel.ZIndex="1">
