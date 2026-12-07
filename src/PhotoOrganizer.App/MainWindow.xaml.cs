@@ -5,6 +5,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using PhotoOrganizer.App.Review;
+using PhotoOrganizer.App.Sessions;
 using PhotoOrganizer.Core;
 
 namespace PhotoOrganizer.App;
@@ -16,7 +17,13 @@ public partial class MainWindow : Window
 {
     readonly PhotoLibrary library;
 
-    sealed record SessionRow(SessionSummary Session, string DateText, string CountText);
+    /// <summary>How many thumbnails a row of the Session list shows.</summary>
+    const int ThumbnailsPerRow = 4;
+
+    readonly ListThumbnails thumbnails = new();
+
+    /// <summary>The row whose name is being edited (F2), or null. While it is set the window answers no key of its own.</summary>
+    SessionRow? renaming;
 
     internal MainWindow(PhotoLibrary library)
     {
@@ -121,9 +128,13 @@ public partial class MainWindow : Window
     {
         FirstRun.Visibility = Visibility.Collapsed;
         OutputFolderPath.Text = library.OutputFolder;
-        SetKeyBar(("Choose a session", ["↑", "↓"]), ("Review", ["Enter"]), ("Scan", ["S"]), ("Where to look", ["W"]), ("Quit", ["Esc"]));
+        ShowSessionListKeys();
         ShowSessions();
     }
+
+    void ShowSessionListKeys() =>
+        SetKeyBar(("Review", ["Enter"]), ("Rename", ["F2"]), ("Merge with the session below", ["M"]), ("Choose a session", ["↑", "↓"]),
+            ("Scan", ["S"]), ("Where to look", ["W"]), ("Quit", ["Esc"]));
 
     void ShowFirstRunKeys()
     {
@@ -212,9 +223,10 @@ public partial class MainWindow : Window
         Summary.Text = $"{Count(totals.Photos, "photo", "photos")} in {Count(totals.Sessions, "session", "sessions")} shown"
             + $" · {Count(totals.DuplicatesHidden, "duplicate", "duplicates")} hidden";
         ShowLastCheck();
-        SessionList.ItemsSource = sessions.Select(s => new SessionRow(s,
-            s.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            s.PhotoCount == 1 ? "1 photo" : string.Create(CultureInfo.InvariantCulture, $"{s.PhotoCount:N0} photos"))).ToList();
+        renaming = null;
+        // The thumbnails' Photos are read from the library here, on the screen thread; only their images load later, off it.
+        var rowThumbnails = library.ListThumbnails(ThumbnailsPerRow);
+        SessionList.ItemsSource = sessions.Select(s => new SessionRow(s, rowThumbnails.GetValueOrDefault(s.Id) ?? [])).ToList();
         if (sessions.Count == 0)
         {
             ShowStatus("No CR3 files were found.");
@@ -260,6 +272,8 @@ public partial class MainWindow : Window
             }
             return;
         }
+        // While a name is typed, every key belongs to the name box (S, W and M are letters of a name).
+        if (renaming != null) return;
         if (Keyboard.Modifiers != ModifierKeys.None) return;
         switch (e.Key)
         {
@@ -277,6 +291,14 @@ public partial class MainWindow : Window
                 break;
             case Key.Enter when SessionList.SelectedItem is SessionRow row:
                 OpenReview(row.Session);
+                e.Handled = true;
+                break;
+            case Key.F2 when SessionList.SelectedItem is SessionRow row:
+                StartRename(row);
+                e.Handled = true;
+                break;
+            case Key.M when SessionList.SelectedItem is SessionRow row:
+                if (library.MergeWithSessionBelow(row.Session.Id) is { } merged) ShowSessions(select: merged.Id);
                 e.Handled = true;
                 break;
         }
@@ -300,7 +322,8 @@ public partial class MainWindow : Window
         {
             ScreenOnTop.Content = null;
             ScreenOnTop.Visibility = Visibility.Collapsed;
-            (SessionList.ItemContainerGenerator.ContainerFromItem(SessionList.SelectedItem) as ListBoxItem)?.Focus();
+            // Fill the list again so the row shows the decisions just made.
+            ShowSessions(select: session.Id);
         };
         review.SplitRequested += (_, photoId) => Split(review, session, photoId);
         ScreenOnTop.Content = review;
@@ -317,6 +340,88 @@ public partial class MainWindow : Window
         review.StopImages();
         ShowSessions(select: newSession.Id);
         OpenReview(newSession, review.Loupe);
+    }
+
+    /// <summary>A row came on screen (the list is virtualized): its thumbnails start loading.</summary>
+    void OnRowLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: SessionRow row }) thumbnails.Load(row);
+    }
+
+    /// <summary>F2: opens the name box on the row, with the current name selected.</summary>
+    void StartRename(SessionRow row)
+    {
+        if (SessionList.ItemContainerGenerator.ContainerFromItem(row) is not ListBoxItem container) return;
+        renaming = row;
+        row.StartRename();
+        container.UpdateLayout();
+        if (FindChild<TextBox>(container, "RenameBox") is { } box)
+        {
+            box.Focus();
+            box.SelectAll();
+        }
+        SetKeyBar(("Save the name", ["Enter"]), ("Cancel", ["Esc"]));
+    }
+
+    /// <summary>
+    /// Keys in the name box. Enter saves a name a folder can carry (or says why not and stays open), Esc cancels.
+    /// Keys that would move through the list are kept in the box; letters are left to it to type.
+    /// </summary>
+    void OnRenameKey(object sender, KeyEventArgs e)
+    {
+        if (renaming is not { } row) return;
+        switch (e.Key)
+        {
+            case Key.Enter:
+                e.Handled = true;
+                if (row.RenameChangesNothing)
+                {
+                    StopRename();
+                    return;
+                }
+                if (Core.Sessions.SessionName.Problem(row.RenameText) is { } problem)
+                {
+                    row.RenameProblem = problem;
+                    return;
+                }
+                library.RenameSession(row.Session.Id, row.RenameText);
+                ShowSessionListKeys();
+                ShowSessions(select: row.Session.Id);
+                break;
+            case Key.Escape:
+                e.Handled = true;
+                StopRename();
+                break;
+            case Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Tab:
+                e.Handled = true;
+                break;
+        }
+    }
+
+    /// <summary>Clicking elsewhere while naming cancels the rename.</summary>
+    void OnRenameLostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (renaming != null) StopRename();
+    }
+
+    void StopRename()
+    {
+        if (renaming is not { } row) return;
+        renaming = null;
+        row.StopRename();
+        ShowSessionListKeys();
+        (SessionList.ItemContainerGenerator.ContainerFromItem(row) as ListBoxItem)?.Focus();
+    }
+
+    static T? FindChild<T>(DependencyObject parent, string name) where T : FrameworkElement
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T found && found.Name == name) return found;
+            if (FindChild<T>(child, name) is { } deeper) return deeper;
+        }
+        return null;
     }
 
     void KeyBarEntry(string action, params string[] keys)
