@@ -290,9 +290,12 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Opens the review of a Session over the list. Esc in the review comes back to the list as it was.</summary>
-    void OpenReview(SessionSummary session)
+    /// <param name="loupe">The loupe of the review this one replaces, so its spot and zoom carry on.</param>
+    void OpenReview(SessionSummary session, Core.Review.Loupe? loupe = null)
     {
-        var review = new ReviewScreen(library.OpenReview(session.Id));
+        var state = library.OpenReview(session.Id);
+        if (loupe != null) state.Loupe.CarryOver(loupe);
+        var review = new ReviewScreen(state);
         review.Closed += (_, _) =>
         {
             ScreenOnTop.Content = null;
@@ -313,7 +316,7 @@ public partial class MainWindow : Window
         if (library.SplitSession(session.Id, photoId) is not { } newSession) return;
         review.StopImages();
         ShowSessions(select: newSession.Id);
-        OpenReview(newSession);
+        OpenReview(newSession, review.Loupe);
     }
 
     void KeyBarEntry(string action, params string[] keys)

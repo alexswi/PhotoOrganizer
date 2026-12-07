@@ -8,7 +8,8 @@ namespace PhotoOrganizer.App.Review;
 sealed record DecodedImage(BitmapSource? Bitmap, string? Problem);
 
 /// <summary>
-/// The review's decoded images. Decoding runs off the screen thread, at most <see cref="MaxDecodes"/> at once;
+/// The review's decoded images. Decoding runs off the screen thread, at most <see cref="MaxDecodes"/> at once
+/// and only one of them full-size;
 /// <see cref="ImagePlan"/> decides what to load and what to drop. The cache itself is touched on the screen thread only.
 /// </summary>
 /// <remarks>
@@ -49,10 +50,12 @@ sealed class ReviewImages(ReviewState review)
     /// Call after every move: drops what is no longer worth holding, replaces the queue with what is wanted now,
     /// and starts decoding. Anything queued for a Photo the photographer has already stepped past is forgotten.
     /// </summary>
-    public void Refresh(bool sharpen)
+    /// <param name="sharpen">Whether the whole photo is shown larger than the preview.</param>
+    /// <param name="everyPixel">Whether a 100% view (the loupe) is shown.</param>
+    public void Refresh(bool sharpen, bool everyPixel)
     {
         foreach (var key in cache.Keys.Where(k => !ImagePlan.Keeps(review, k.Index, k.Level)).ToList()) cache.Remove(key);
-        queue = ImagePlan.Wanted(review, sharpen).Where(r => !cache.ContainsKey(r) && !decoding.Contains(r)).ToList();
+        queue = ImagePlan.Wanted(review, sharpen, everyPixel).Where(r => !cache.ContainsKey(r) && !decoding.Contains(r)).ToList();
         Pump();
     }
 
@@ -66,10 +69,13 @@ sealed class ReviewImages(ReviewState review)
 
     void Pump()
     {
-        while (!stopped && decoding.Count < MaxDecodes && queue.Count > 0)
+        // A full-size decode takes about 100 ms; one at a time, so it never holds up the previews while a key is held.
+        int i = 0;
+        while (!stopped && decoding.Count < MaxDecodes && i < queue.Count)
         {
-            var request = queue[0];
-            queue.RemoveAt(0);
+            var request = queue[i];
+            if (request.Level == ImageLevel.Full && decoding.Any(r => r.Level == ImageLevel.Full)) { i++; continue; }
+            queue.RemoveAt(i);
             if (cache.ContainsKey(request) || !decoding.Add(request)) continue;
             Start(request);
         }

@@ -9,6 +9,8 @@ public enum ImageLevel
     Preview,
     /// <summary>The full-size embedded JPEG decoded down to the size it is shown at: the sharper image that replaces the preview.</summary>
     Fit,
+    /// <summary>Every pixel of the full-size embedded JPEG, for the loupe at 100%.</summary>
+    Full,
 }
 
 /// <summary>One image to decode: a Photo (by its position in the review) at one level.</summary>
@@ -30,14 +32,17 @@ public static class ImagePlan
 
     // An image this far from the current Photo, or further, is dropped. A little beyond what is loaded ahead,
     // so stepping back and forth does not decode the same image again.
-    const int KeepFit = 3, KeepPreview = 6, KeepThumbnail = 150;
+    // A full-size image is large (well over 100 MB for an EOS R5), so only the current Photo and its neighbours are held.
+    const int KeepFull = 1, KeepFit = 3, KeepPreview = 6, KeepThumbnail = 150;
 
     /// <summary>
     /// The images to have decoded now, most urgent first: the current Photo (preview, then the sharper image),
     /// the thumbnails of its Sequence, the Photos ahead in the direction of travel, and the one just behind.
     /// </summary>
     /// <param name="sharpen">True when the photo is shown larger than the preview, so the full-size JPEG is worth decoding.</param>
-    public static IReadOnlyList<ImageRequest> Wanted(ReviewState review, bool sharpen)
+    /// <param name="everyPixel">True when a 100% view (the loupe) is shown, so every pixel of the current Photo is
+    /// wanted, and of the next one ahead.</param>
+    public static IReadOnlyList<ImageRequest> Wanted(ReviewState review, bool sharpen, bool everyPixel = false)
     {
         int current = review.Current, d = review.Direction;
         var list = new List<ImageRequest>();
@@ -48,12 +53,14 @@ public static class ImagePlan
 
         Add(current, ImageLevel.Preview);
         if (sharpen) Add(current, ImageLevel.Fit);
+        if (everyPixel) Add(current, ImageLevel.Full);
         var sequence = review.CurrentSequence;
         for (int i = Math.Max(sequence.Start, current - ThumbnailReach); i < Math.Min(sequence.End, current + ThumbnailReach + 1); i++)
             Add(i, ImageLevel.Thumbnail);
         for (int k = 1; k <= PreviewsAhead; k++) Add(current + k * d, ImageLevel.Preview);
         if (sharpen)
             for (int k = 1; k <= SharpAhead; k++) Add(current + k * d, ImageLevel.Fit);
+        if (everyPixel) Add(current + d, ImageLevel.Full);
         Add(current - d, ImageLevel.Preview);
         return list;
     }
@@ -64,6 +71,7 @@ public static class ImagePlan
         int distance = Math.Abs(index - review.Current);
         return level switch
         {
+            ImageLevel.Full => distance <= KeepFull,
             ImageLevel.Fit => distance <= KeepFit,
             ImageLevel.Preview => distance <= KeepPreview,
             _ => distance <= KeepThumbnail,
