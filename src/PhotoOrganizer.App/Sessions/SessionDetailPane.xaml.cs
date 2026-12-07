@@ -25,14 +25,39 @@ public partial class SessionDetailPane : UserControl
     /// <summary>Rows of tiles at most; a longer Sequence shows the part nearest the stop, and how many more it has.</summary>
     const int MaxRows = 2;
 
-    public SessionDetailPane() => InitializeComponent();
+    /// <summary>
+    /// Narrower than this (display scaling, a smaller monitor), the pane stacks what the mock puts side by side: the
+    /// "Becomes" line goes under the name and the folder paths get a narrower column.
+    /// </summary>
+    const double NarrowBelow = 1400;
+
+    bool narrow;
+    (SessionDetail Detail, ListThumbnails Thumbnails)? shown;
+
+    public SessionDetailPane()
+    {
+        InitializeComponent();
+        SizeChanged += (_, _) =>
+        {
+            if ((ActualWidth < NarrowBelow) != narrow && shown is { } now) Show(now.Detail, now.Thumbnails);
+        };
+    }
 
     /// <summary>Shows nothing (no Session selected, or the list is not shown).</summary>
-    public void Clear() => Body.Visibility = Visibility.Hidden;
+    public void Clear()
+    {
+        Body.Visibility = Visibility.Hidden;
+        shown = null;
+    }
 
     /// <summary>Shows <paramref name="detail"/>; its thumbnails are read through <paramref name="thumbnails"/>.</summary>
     internal void Show(SessionDetail detail, ListThumbnails thumbnails)
     {
+        shown = (detail, thumbnails);
+        narrow = ActualWidth < NarrowBelow;
+        DockPanel.SetDock(BecomesLine, narrow ? Dock.Bottom : Dock.Right);
+        BecomesLine.HorizontalAlignment = HorizontalAlignment.Left;
+        BecomesLine.Margin = narrow ? new Thickness(0, 12, 0, 0) : new Thickness(28, 0, 0, 8);
         var session = detail.Session;
         DateLine.Text = DateText(session.FirstCapture, session.LastCapture);
         NameLine.Text = session.Name ?? "Not named yet";
@@ -98,7 +123,8 @@ public partial class SessionDetailPane : UserControl
     /// <summary>One Sequence: "Sequence 432 · 8 photos · you are here", then its thumbnails with their marks.</summary>
     FrameworkElement Group(DetailSequence sequence, WhereStopped stopped, List<ThumbnailSlot> slots)
     {
-        int columns = sequence.HoldsStop ? ColumnsHere : ColumnsBeside;
+        // A narrow pane gives each group one column less, so the tiles shrink less to fit.
+        int columns = (sequence.HoldsStop ? ColumnsHere : ColumnsBeside) - (narrow ? 1 : 0);
         int room = columns * MaxRows;
         var shown = Visible(sequence, stopped, room);
         var label = string.Format(English, "Sequence {0:N0} · {1}", sequence.Number,
@@ -185,22 +211,27 @@ public partial class SessionDetailPane : UserControl
         return note;
     }
 
-    FrameworkElement FileRow(string path, string note, bool dim) =>
-        new StackPanel
+    /// <summary>A folder: its path in a column of its own (narrower in a narrow pane), then its note, wrapped if need be.</summary>
+    FrameworkElement FileRow(string path, string note, bool dim)
+    {
+        var pathText = new TextBlock
         {
-            Orientation = Orientation.Horizontal,
+            Text = PathText(path, narrow ? 34 : 52), Width = narrow ? 280 : 420, Margin = new Thickness(0, 0, 24, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis, FontFamily = (FontFamily)FindResource("Mono"), FontSize = 13,
+            VerticalAlignment = VerticalAlignment.Top, Padding = new Thickness(0, 2, 0, 0),
+            Foreground = Brush(dim ? "TextTertiary" : "Text"), ToolTip = path.Length > 0 ? path : null,
+        };
+        DockPanel.SetDock(pathText, Dock.Left);
+        return new DockPanel
+        {
             Margin = new Thickness(0, 0, 0, 8),
             Children =
             {
-                new TextBlock
-                {
-                    Text = PathText(path, 52), Width = 420, Margin = new Thickness(0, 0, 24, 0), TextTrimming = TextTrimming.CharacterEllipsis,
-                    FontFamily = (FontFamily)FindResource("Mono"), FontSize = 13, VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = Brush(dim ? "TextTertiary" : "Text"), ToolTip = path.Length > 0 ? path : null,
-                },
-                new TextBlock { Text = note, Foreground = Brush(dim ? "TextTertiary" : "TextSecondary"), VerticalAlignment = VerticalAlignment.Center },
+                pathText,
+                new TextBlock { Text = note, Foreground = Brush(dim ? "TextTertiary" : "TextSecondary"), TextWrapping = TextWrapping.Wrap },
             },
         };
+    }
 
     /// <summary>A path that fits in about <paramref name="characters"/> monospaced characters: a long one loses its start, as its end names the folder.</summary>
     static string PathText(string path, int characters) =>

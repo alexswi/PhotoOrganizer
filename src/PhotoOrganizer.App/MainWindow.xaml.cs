@@ -48,6 +48,7 @@ public partial class MainWindow : Window
             detailDelay.Start();
         };
         SizeChanged += (_, _) => ShowDetailColumn();
+        Closed += (_, _) => detailDelay.Stop();   // no read of the library once it is closed
     }
 
     /// <summary>
@@ -58,14 +59,22 @@ public partial class MainWindow : Window
 
     readonly System.Windows.Threading.DispatcherTimer detailDelay;
 
+    /// <summary>The list's own width (the mock's), and the least it keeps beside the pane so a row's name and counts still show.</summary>
+    const double ListWidth = 1640, ListLeast = 1500;
+
+    /// <summary>The least room the detail pane is drawn in; with less, there is no pane and the list is as it was without it.</summary>
+    const double DetailLeast = 720;
+
     /// <summary>
-    /// The detail pane is drawn for a wide monitor only (the same shape that gets the review's loupe pane): on a narrower
-    /// one the list stays as it was without it. It is shown only while the list is.
+    /// Shows the detail pane beside the list where there is room for both: the list keeps its width (at least
+    /// <see cref="ListLeast"/>) and the pane takes the rest. On a narrower window (a 16:9 monitor at 100%) there is no
+    /// pane and the list is exactly as it was without one. It is shown only while the list is.
     /// </summary>
     void ShowDetailColumn()
     {
-        bool show = SessionList.Visibility == Visibility.Visible
-            && ActualHeight > 0 && ActualWidth >= ActualHeight * Core.Display.ReviewLayouts.WideFrom;
+        double room = ActualWidth - ListLeast;
+        bool show = SessionList.Visibility == Visibility.Visible && room >= DetailLeast;
+        DetailColumnWidth.Width = new GridLength(show ? Math.Max(DetailLeast, ActualWidth - ListWidth) : 0);
         if (show == (DetailColumn.Visibility == Visibility.Visible)) return;
         DetailColumn.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (show) RefreshDetail();
