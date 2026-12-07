@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Session list</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+body{margin:0}
+a{color:#E8E6E1;text-decoration:none}a:hover{color:#fff}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.key{display:flex;align-items:center;gap:10px;height:44px;padding:0 12px;border-radius:8px;color:#C9CACC}
+.key:hover{background:#303236;color:#fff}
+.cap{font-family:'JetBrains Mono',monospace;font-size:13px;min-width:34px;height:28px;padding:0 6px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border:1px solid #55585E;border-bottom-width:3px;border-radius:6px;background:#2B2D31;color:#E8E6E1}
+.mono{font-family:'JetBrains Mono',monospace}
+</style>
+</helmet>
+<div style="width: 3440px; height: 1440px; box-sizing: border-box; display: flex; flex-direction: column; background: #1B1C1E; color: #E8E6E1; font-family: Inter, system-ui, sans-serif; font-size: 15px">
+
+<div style="height: 88px; box-sizing: border-box; padding: 0 40px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #34363A">
+<div style="display: flex; align-items: baseline; gap: 28px">
+<h1 style="margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em">Sessions</h1>
+<span style="color: #A3A5A8">6,834 photos in 7 sessions shown · 409 duplicates hidden</span>
+</div>
+<div style="display: flex; align-items: center; gap: 28px">
+<span style="color: #A3A5A8">Output folder <span class="mono" style="font-size: 13px; color: #C9CACC">D:\Photos\To develop</span></span>
+<span style="color: #A3A5A8">Sources checked today at 09:12 · <span style="color: #F0B341">14 new photos</span> · card not connected</span>
+<button style="height: 44px; padding: 0 20px; border-radius: 8px; background: #E8E6E1; color: #1B1C1E; font-weight: 600">Scan</button>
+</div>
+</div>
+
+<div style="display: flex; height: 1288px">
+
+<div style="width: 1640px; box-sizing: border-box; padding: 20px 28px; display: flex; flex-direction: column; gap: 8px; border-right: 1px solid #34363A">
+<sc-for list="{{ sessions }}" as="s" hint-placeholder-count="7">
+<a href="Main.dc.html" style="display: flex; align-items: center; gap: 28px; height: 156px; box-sizing: border-box; padding: 0 24px; border-radius: 10px; {{ s.row }}">
+<div style="width: 190px; flex-shrink: 0; display: flex; flex-direction: column; gap: 6px">
+<span class="mono" style="font-size: 17px; color: #E8E6E1">{{ s.date }}</span>
+<span style="font-size: 13px; color: #A3A5A8">{{ s.days }}</span>
+</div>
+<div style="flex-grow: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0">
+<span style="font-size: 21px; font-weight: 600; {{ s.nameStyle }}">{{ s.name }}</span>
+<span style="color: #C9CACC">{{ s.counts }}</span>
+<div style="display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: #3A3C40"><div style="background: #7AD39A; {{ s.kw }}"></div><div style="background: #B8443A; {{ s.rw }}"></div></div>
+</div>
+<span style="width: 200px; flex-shrink: 0; white-space: nowrap; font-size: 14px; {{ s.stateStyle }}">{{ s.state }}</span>
+<div style="display: flex; gap: 8px; flex-shrink: 0">
+<sc-for list="{{ s.thumbs }}" as="t" hint-placeholder-count="4">
+<img src="{{ t }}" alt="" style="width: 150px; height: 100px; object-fit: cover; border-radius: 4px; display: block">
+</sc-for>
+</div>
+</a>
+</sc-for>
+</div>
+
+<div style="width: 1800px; box-sizing: border-box; padding: 36px 48px; display: flex; flex-direction: column; gap: 32px; background: #222326">
+<div style="display: flex; align-items: flex-end; justify-content: space-between">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span class="mono" style="color: #A3A5A8">2025-08-12 · Tuesday · 06:14 to 19:02</span>
+<h2 style="margin: 0; font-size: 40px; font-weight: 600; letter-spacing: -0.02em">Free Trail</h2>
+</div>
+<span style="color: #A3A5A8">Becomes <span class="mono" style="font-size: 13px; color: #C9CACC">D:\Photos\To develop\2025-08-12 Free Trail</span></span>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px">
+<div style="padding: 20px; border-radius: 10px; background: #2B2D31; display: flex; flex-direction: column; gap: 6px"><span style="font-size: 34px; font-weight: 600">1,739</span><span style="color: #A3A5A8">photos</span></div>
+<div style="padding: 20px; border-radius: 10px; background: #2B2D31; display: flex; flex-direction: column; gap: 6px"><span style="font-size: 34px; font-weight: 600">482</span><span style="color: #A3A5A8">sequences</span></div>
+<div style="padding: 20px; border-radius: 10px; background: #2B2D31; display: flex; flex-direction: column; gap: 6px"><span style="font-size: 34px; font-weight: 600; color: #7AD39A">212</span><span style="color: #A3A5A8">kept</span></div>
+<div style="padding: 20px; border-radius: 10px; background: #2B2D31; display: flex; flex-direction: column; gap: 6px"><span style="font-size: 34px; font-weight: 600; color: #F08A80">391</span><span style="color: #A3A5A8">rejected</span></div>
+<div style="padding: 20px; border-radius: 10px; background: #2B2D31; display: flex; flex-direction: column; gap: 6px"><span style="font-size: 34px; font-weight: 600">1,136</span><span style="color: #A3A5A8">undecided</span></div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 14px">
+<span style="font-weight: 600">Where you stopped</span>
+<div style="display: flex; gap: 28px">
+<sc-for list="{{ groups }}" as="g" hint-placeholder-count="3">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<span style="font-size: 13px; color: #A3A5A8">{{ g.label }}</span>
+<div style="display: grid; gap: 8px; {{ g.cols }}">
+<sc-for list="{{ g.items }}" as="t" hint-placeholder-count="4">
+<div style="position: relative; width: 196px; height: 131px; border-radius: 4px; overflow: hidden; background: #111">
+<img src="{{ t.src }}" alt="" style="width: 196px; height: 131px; object-fit: cover; display: block; {{ t.img }}">
+<span style="position: absolute; right: 6px; top: 6px; width: 14px; height: 14px; border-radius: 7px; {{ t.dot }}"></span>
+<sc-if value="{{ t.copied }}" hint-placeholder-val="{{ false }}">
+<span style="position: absolute; right: 6px; bottom: 6px; font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 4px; background: #12301D; color: #7AD39A; border: 1px solid #7AD39A">Copied</span>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-for>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 12px">
+<span style="font-weight: 600">Where its files are</span>
+<div style="display: flex; flex-direction: column; gap: 8px; color: #C9CACC">
+<div style="display: flex; gap: 24px"><span class="mono" style="font-size: 13px; width: 420px">D:\Photos\100EOSR5</span><span>1,739 photos</span></div>
+<div style="display: flex; gap: 24px"><span class="mono" style="font-size: 13px; width: 420px">D:\Photos\Card__FreeTrail</span><span>46 of the same photos again, shown once</span></div>
+<div style="display: flex; gap: 24px"><span class="mono" style="font-size: 13px; width: 420px">G:\DCIM\100EOSR5</span><span style="color: #A3A5A8">memory card, not connected · never cleaned up</span></div>
+</div>
+</div>
+</div>
+
+</div>
+
+<div style="height: 64px; box-sizing: border-box; padding: 0 28px; display: flex; align-items: center; gap: 4px; background: #222326; border-top: 1px solid #34363A">
+<a class="key" href="Main.dc.html"><span class="cap">Enter</span>Review</a>
+<span class="key"><span class="cap">F2</span>Rename</span>
+<span class="key"><span class="cap">M</span>Merge with the session below</span>
+<a class="key" href="Finish.dc.html"><span class="cap">F10</span>Finish</a>
+<span class="key"><span class="cap">↑</span><span class="cap">↓</span>Choose a session</span>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":3440,"height":1440}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const f = ['/_blob/cf7ac82c0c77e50027392c40763d5ecc', '/_blob/404c46229751c68e0919e7b61cdaef83', '/_blob/26ff7c96237ddcbadc3ed466360f9335', '/_blob/1930938cb5ff291f8d0a074f864c7e25', '/_blob/41f3c456f815da6659240f7cfe2c889b', '/_blob/b51d65327d67e075c60fde2f390f3896', '/_blob/eb8788e0aea8129ddf22d32acc19fcc2', '/_blob/69455c5ceea43c88600089f547e6b23f'];
+    const row = (date, days, name, total, k, r, state, tone, sel) => ({
+      date: date, days: days, name: name || 'Not named yet', state: state,
+      nameStyle: name ? '' : 'color: #A3A5A8; font-weight: 500',
+      counts: total.toLocaleString('en-US') + ' photos · ' + k.toLocaleString('en-US') + ' kept · ' + r.toLocaleString('en-US') + ' rejected · ' + (total - k - r).toLocaleString('en-US') + ' undecided',
+      kw: 'width: ' + (100 * k / total) + '%', rw: 'width: ' + (100 * r / total) + '%',
+      stateStyle: 'color: ' + (tone === 'done' ? '#7AD39A' : tone === 'warn' ? '#F0B341' : '#A3A5A8'),
+      row: sel ? 'background: #2B2D31; outline: 2px solid #F0B341' : 'background: transparent',
+      thumbs: [f[(total + 1) % 8], f[(total + 3) % 8], f[(total + 4) % 8], f[(total + 7) % 8]],
+    });
+    const dot = (d) => 'background: ' + (d === 'k' || d === 'c' ? '#7AD39A' : d === 'r' ? '#B8443A' : 'transparent');
+    const item = (i, d) => ({ src: f[i], copied: d === 'c', dot: dot(d), img: 'opacity: ' + (d === 'r' ? 0.35 : 1) });
+    return {
+      sessions: [
+        row('2025-08-12', 'one day', 'Free Trail', 1739, 212, 391, 'In review', 'warn', true),
+        row('2025-08-03', 'three days, to 08-05', 'Weekend at the coast', 2214, 0, 0, 'Not started', '', false),
+        row('2025-07-19', 'one day', '', 486, 0, 0, 'Not started', '', false),
+        row('2025-06-28', 'one day', 'City park at dawn', 903, 64, 839, 'Finished and cleaned up', 'done', false),
+        row('2025-06-14', 'two days, to 06-15', 'Mountain hut', 1127, 118, 1009, 'Finished · clean-up waiting', 'done', false),
+        row('2025-05-30', 'one day', '', 353, 21, 40, 'In review', 'warn', false),
+        row('2019-01-01', 'one day', '', 12, 0, 0, 'Not started', '', false),
+      ],
+      groups: [
+        { label: 'Sequence 431 · 3 photos', cols: 'grid-template-columns: repeat(1, minmax(0, 1fr))', items: [item(6, 'r'), item(7, 'c'), item(0, 'r')] },
+        { label: 'Sequence 432 · 8 photos · you are here', cols: 'grid-template-columns: repeat(3, minmax(0, 1fr))', items: [item(0, 'r'), item(1, 'r'), item(2, ''), item(3, ''), item(4, ''), item(5, ''), item(6, ''), item(7, '')] },
+        { label: 'Sequence 433 · 5 photos', cols: 'grid-template-columns: repeat(2, minmax(0, 1fr))', items: [item(2, ''), item(4, ''), item(5, ''), item(7, ''), item(1, '')] },
+      ],
+    };
+  }
+}
+</script>
+</body>
+</html>

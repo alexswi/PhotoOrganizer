@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>First run</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+body{margin:0}
+a{color:#E8E6E1}a:hover{color:#fff}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input[type=checkbox]{width:24px;height:24px;accent-color:#F0B341;margin:0}
+.mono{font-family:'JetBrains Mono',monospace;font-size:15px}
+.row{display:flex;align-items:center;gap:20px;min-height:72px;padding:0 24px;border-top:1px solid #3A3C40}
+</style>
+</helmet>
+<div style="width: 2560px; height: 1440px; box-sizing: border-box; padding: 0 200px 80px; display: flex; flex-direction: column; justify-content: center; gap: 48px; background: #1B1C1E; color: #E8E6E1; font-family: Inter, system-ui, sans-serif; font-size: 17px">
+
+<div style="display: flex; flex-direction: column; gap: 12px">
+<h1 style="margin: 0; font-size: 52px; font-weight: 600; letter-spacing: -0.02em">Find your raw photos</h1>
+<span style="color: #C9CACC; font-size: 19px">Two choices, once. The scan only reads; nothing on your disks is changed.</span>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px">
+
+<div style="display: flex; flex-direction: column; gap: 40px">
+<div style="padding: 40px; border-radius: 14px; background: #222326; border: 1px solid #34363A; display: flex; flex-direction: column; gap: 20px">
+<h2 style="margin: 0; font-size: 26px; font-weight: 600">1 · Where the chosen photos go</h2>
+<label for="out" style="color: #C9CACC">Output folder. Each session becomes one subfolder, like <span class="mono">2025-08-12 Free Trail</span>.</label>
+<div style="display: flex; gap: 12px">
+<input id="out" type="text" value="{{ out }}" onChange="{{ setOut }}" class="mono" style="flex-grow: 1; height: 56px; box-sizing: border-box; padding: 0 18px; border-radius: 10px; border: 1px solid #55585E; background: #1B1C1E; color: #E8E6E1">
+<button style="height: 56px; padding: 0 24px; border-radius: 10px; border: 1px solid #55585E; font-weight: 600">Browse</button>
+</div>
+<span style="color: #A3A5A8; font-size: 15px">91 GB free on D:</span>
+</div>
+
+<sc-if value="{{ idle }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; align-items: center; gap: 24px">
+<button onClick="{{ start }}" style="height: 64px; padding: 0 36px; border-radius: 12px; background: #E8E6E1; color: #1B1C1E; font-weight: 600; font-size: 20px">Scan 2 drives</button>
+<span style="color: #A3A5A8">You can add or remove places later.</span>
+</div>
+</sc-if>
+<sc-if value="{{ scanning }}" hint-placeholder-val="{{ false }}">
+<div style="padding: 32px 40px; border-radius: 14px; background: #222326; border: 1px solid #F0B341; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; align-items: baseline; justify-content: space-between">
+<span style="font-size: 34px; font-weight: 600">3,412 <span style="font-size: 19px; font-weight: 400; color: #C9CACC">raw files found</span></span>
+<button onClick="{{ stop }}" style="height: 48px; padding: 0 24px; border-radius: 10px; border: 1px solid #55585E; font-weight: 600">Cancel</button>
+</div>
+<div style="height: 8px; border-radius: 4px; background: #3A3C40; overflow: hidden"><div style="width: 46%; height: 8px; background: #F0B341"></div></div>
+<span style="color: #C9CACC">Reading <span class="mono">D:\Photos\101EOSR5</span></span>
+</div>
+</sc-if>
+</div>
+
+<div style="padding: 40px 40px 16px; border-radius: 14px; background: #222326; border: 1px solid #34363A; display: flex; flex-direction: column; gap: 20px">
+<h2 style="margin: 0; font-size: 26px; font-weight: 600">2 · Where to look</h2>
+<span style="color: #C9CACC">Windows, Program Files, AppData and the Recycle Bin are skipped.</span>
+<div style="display: flex; flex-direction: column">
+<sc-for list="{{ places }}" as="p" hint-placeholder-count="7">
+<div class="row" style="box-sizing: border-box; {{ p.pad }}">
+<input type="checkbox" id="{{ p.id }}" checked="{{ p.on }}" onChange="{{ p.toggle }}">
+<label for="{{ p.id }}" style="flex-grow: 1; display: flex; align-items: baseline; gap: 16px"><span class="mono" style="color: #E8E6E1">{{ p.path }}</span><span style="color: #A3A5A8; font-size: 15px">{{ p.note }}</span></label>
+<sc-if value="{{ p.canDevelop }}" hint-placeholder-val="{{ false }}">
+<button onClick="{{ p.develop }}" aria-pressed="{{ p.developed }}" style="height: 44px; padding: 0 16px; border-radius: 8px; font-size: 15px; font-weight: 600; {{ p.devStyle }}">{{ p.devLabel }}</button>
+</sc-if>
+</div>
+</sc-for>
+</div>
+<span style="color: #A3A5A8; font-size: 15px; padding: 8px 0 16px">Photos in a developed folder are never offered for review and never cleaned up.</span>
+</div>
+
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2560,"height":1440}}'>
+class Component extends DCLogic {
+  state = { out: 'D:\\Photos\\To develop', scanning: false, on: [false, true, true, true, true, true, true], dev: [false, false, false, false, false, true, false] };
+  renderVals() {
+    const s = this.state;
+    const rows = [
+      ['C:', 'system drive · 212 GB free', 0, false],
+      ['D:', 'data drive · 91 GB free', 0, false],
+      ['D:\\Photos\\100EOSR5', '', 1, true],
+      ['D:\\Photos\\101EOSR5', '', 1, true],
+      ['D:\\Photos\\ToProcess', '', 1, true],
+      ['D:\\Photos\\Processed', '', 1, true],
+      ['G:', 'memory card · scanned, never cleaned up', 0, false],
+    ];
+    const flip = (key, i) => () => { const a = s[key].slice(); a[i] = !a[i]; this.setState({ [key]: a }); };
+    return {
+      idle: !s.scanning, scanning: s.scanning,
+      out: s.out, setOut: (e) => this.setState({ out: e.target.value }),
+      start: () => this.setState({ scanning: true }),
+      stop: () => this.setState({ scanning: false }),
+      places: rows.map((r, i) => ({
+        id: 'place' + i, path: r[0], note: r[1], on: s.on[i], toggle: flip('on', i),
+        pad: 'padding-left: ' + (24 + 44 * r[2]) + 'px',
+        canDevelop: r[3], developed: s.dev[i], develop: flip('dev', i),
+        devLabel: s.dev[i] ? 'Developed folder' : 'Mark as developed',
+        devStyle: s.dev[i] ? 'background: #F0B341; color: #1B1C1E' : 'border: 1px solid #55585E; color: #C9CACC',
+      })),
+    };
+  }
+}
+</script>
+</body>
+</html>

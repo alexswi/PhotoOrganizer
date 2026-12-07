@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Finish summary</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+body{margin:0}
+a{color:#E8E6E1;text-decoration:none}a:hover{color:#fff}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.cap{font-family:'JetBrains Mono',monospace;font-size:13px;min-width:34px;height:28px;padding:0 6px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border:1px solid #55585E;border-bottom-width:3px;border-radius:6px;background:#2B2D31;color:#E8E6E1}
+.mono{font-family:'JetBrains Mono',monospace;font-size:14px}
+.key{display:flex;align-items:center;gap:10px;height:44px;padding:0 12px;border-radius:8px;color:#C9CACC}
+.key:hover{background:#303236;color:#fff}
+.line{display:flex;justify-content:space-between;gap:24px;padding:16px 0;border-top:1px solid #3A3C40}
+</style>
+</helmet>
+<div style="width: 2560px; height: 1440px; display: flex; flex-direction: column; background: #1B1C1E; color: #E8E6E1; font-family: Inter, system-ui, sans-serif; font-size: 17px">
+
+<div style="flex-grow: 1; box-sizing: border-box; padding: 0 200px 40px; display: flex; flex-direction: column; justify-content: center; gap: 56px">
+
+<div style="display: flex; align-items: flex-end; justify-content: space-between">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<span style="color: #A3A5A8">Finish session</span>
+<h1 style="margin: 0; font-size: 52px; font-weight: 600; letter-spacing: -0.02em">2025-08-12 Free Trail</h1>
+</div>
+<div style="display: flex; gap: 40px; font-size: 18px">
+<span><span style="color: #7AD39A; font-weight: 600">212</span> kept</span>
+<span><span style="color: #F08A80; font-weight: 600">391</span> rejected</span>
+<span><span style="font-weight: 600">1,136</span> undecided</span>
+</div>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px">
+
+<div style="padding: 40px; border-radius: 14px; background: #222326; border: 1px solid #34363A; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; align-items: center; gap: 16px">
+<span style="width: 40px; height: 40px; border-radius: 20px; background: #E8E6E1; color: #1B1C1E; display: flex; align-items: center; justify-content: center; font-weight: 600">1</span>
+<h2 style="margin: 0; font-size: 30px; font-weight: 600">Copy the kept photos</h2>
+</div>
+<div style="display: flex; flex-direction: column">
+<div class="line"><span>Photos to copy</span><span style="font-weight: 600">212 · 5.5 GB</span></div>
+<div class="line"><span>Into</span><span class="mono" style="color: #C9CACC">D:\Photos\To develop\2025-08-12 Free Trail</span></div>
+<div class="line"><span>Sidecars that travel with them</span><span style="font-weight: 600">31</span></div>
+<div class="line"><span>Same file name twice</span><span style="color: #C9CACC">1 photo arrives as <span class="mono">065A0041-2.CR3</span></span></div>
+<div class="line"><span>Your source files</span><span style="color: #C9CACC">not moved, not changed</span></div>
+</div>
+<div style="display: flex; align-items: center; gap: 20px">
+<button style="height: 56px; padding: 0 28px; border-radius: 10px; background: #7AD39A; color: #12301D; font-weight: 600; font-size: 18px">Copy 212 photos</button>
+<span style="color: #A3A5A8">Free space on D: after the copy: 85.5 GB</span>
+</div>
+</div>
+
+<div style="padding: 40px; border-radius: 14px; background: #222326; border: 1px solid #34363A; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; align-items: center; gap: 16px">
+<span style="width: 40px; height: 40px; border-radius: 20px; border: 2px solid #A3A5A8; box-sizing: border-box; color: #C9CACC; display: flex; align-items: center; justify-content: center; font-weight: 600">2</span>
+<h2 style="margin: 0; font-size: 30px; font-weight: 600">Clean up this session</h2>
+<span style="color: #A3A5A8; font-size: 16px">asked separately, after the copy</span>
+</div>
+<div style="display: flex; flex-direction: column">
+<div class="line"><span>Files of rejected photos</span><span style="font-weight: 600">421 · 10.9 GB</span></div>
+<div class="line"><span>Source files of kept photos</span><span style="color: #C9CACC"><span style="font-weight: 600; color: #E8E6E1">228 · 5.9 GB</span> · each compared byte for byte with its copy first</span></div>
+<div class="line"><span>Where they go</span><span style="color: #C9CACC">the Recycle Bin</span></div>
+<div class="line"><span>Left alone</span><span style="color: #C9CACC">1,739 files on the memory card · the output folder · developed folders</span></div>
+<div class="line"><span>Space freed</span><span style="font-weight: 600">16.8 GB</span></div>
+</div>
+<div style="display: flex; align-items: center; gap: 20px">
+<button disabled="{{ true }}" style="height: 56px; padding: 0 28px; border-radius: 10px; border: 1px solid #55585E; color: #A3A5A8; font-weight: 600; font-size: 18px; cursor: default">Clean up 649 files</button>
+<span style="color: #A3A5A8">Available when the copy has finished. You can also do it another day.</span>
+</div>
+</div>
+
+</div>
+
+<div style="display: flex; align-items: center; gap: 16px; padding: 28px 40px; border-radius: 14px; border: 1px dashed #55585E; color: #C9CACC">
+<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="9" fill="none" stroke="#A3A5A8" style="stroke-width: 1.8"></circle><path d="M11 6.5v5.2M11 14.8v0.4" fill="none" stroke="#A3A5A8" style="stroke-width: 2; stroke-linecap: round"></path></svg>
+<span>The 1,136 undecided photos stay in the session, untouched. Finish again after reviewing more, and only the newly kept photos are copied.</span>
+</div>
+
+</div>
+
+<div style="height: 64px; box-sizing: border-box; padding: 0 28px; display: flex; align-items: center; gap: 4px; background: #222326; border-top: 1px solid #34363A; font-size: 15px">
+<a class="key" href="Main.dc.html"><span class="cap">Esc</span>Back to the review</a>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2560,"height":1440}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

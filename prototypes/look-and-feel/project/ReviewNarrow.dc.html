@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Review screen, 16:9 monitor</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+body{margin:0}
+a{color:#E8E6E1;text-decoration:none}a:hover{color:#fff}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.key{display:flex;align-items:center;gap:10px;height:44px;padding:0 12px;border-radius:8px;color:#C9CACC}
+.key:hover{background:#303236;color:#fff}
+.cap{font-family:'JetBrains Mono',monospace;font-size:13px;min-width:34px;height:28px;padding:0 6px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border:1px solid #55585E;border-bottom-width:3px;border-radius:6px;background:#2B2D31;color:#E8E6E1}
+.thumb{position:relative;display:block;width:196px;height:131px;border-radius:4px;overflow:hidden;background:#111}
+</style>
+</helmet>
+<div style="width: 2560px; height: 1440px; box-sizing: border-box; display: flex; flex-direction: column; background: #1B1C1E; color: #E8E6E1; font-family: Inter, system-ui, sans-serif; font-size: 14px">
+
+<div style="display: flex; height: 1368px">
+
+<div style="width: 220px; box-sizing: border-box; padding: 20px 12px; display: flex; flex-direction: column; gap: 16px; background: #222326; border-right: 1px solid #34363A">
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 0 4px">
+<div style="font-weight: 600; font-size: 15px">Sequence 432 <span style="color: #A3A5A8; font-weight: 400">of 482</span></div>
+<div style="color: #A3A5A8; font-size: 13px">8 photos in 0.46 s</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{ frames }}" as="f" hint-placeholder-count="8">
+<button class="thumb" style="outline-offset: 2px; {{ f.box }}" onClick="{{ f.pick }}" aria-label="Go to this photo">
+<img src="{{ f.src }}" alt="" style="width: 196px; height: 131px; object-fit: cover; display: block; {{ f.img }}">
+<span style="position: absolute; left: 6px; bottom: 6px; font-family: 'JetBrains Mono', monospace; font-size: 12px; padding: 2px 6px; border-radius: 4px; background: rgba(17,17,17,0.78); color: #E8E6E1">{{ f.num }}</span>
+<sc-if value="{{ f.kept }}" hint-placeholder-val="{{ false }}">
+<span style="position: absolute; right: 6px; top: 6px; width: 24px; height: 24px; border-radius: 12px; background: #7AD39A; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="#12301D" style="stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round"></path></svg></span>
+</sc-if>
+<sc-if value="{{ f.copied }}" hint-placeholder-val="{{ false }}">
+<span style="position: absolute; right: 6px; bottom: 6px; font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 4px; background: #12301D; color: #7AD39A; border: 1px solid #7AD39A">Copied</span>
+</sc-if>
+<sc-if value="{{ f.rejected }}" hint-placeholder-val="{{ false }}">
+<span style="position: absolute; right: 6px; top: 6px; width: 24px; height: 24px; border-radius: 12px; background: #B8443A; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7" fill="none" stroke="#FFFFFF" style="stroke-width: 2.2; stroke-linecap: round"></path></svg></span>
+</sc-if>
+</button>
+</sc-for>
+</div>
+</div>
+
+<div style="position: relative; width: 2340px; height: 1368px; background: #111; overflow: hidden; display: flex; justify-content: center">
+<sc-if value="{{ whole }}" hint-placeholder-val="{{ true }}">
+<img src="{{ curSrc }}" alt="The current photo, shown whole" style="width: 2052px; height: 1368px; display: block; {{ photoDim }}">
+</sc-if>
+<sc-if value="{{ zoomed }}" hint-placeholder-val="{{ false }}">
+<img src="{{ loupeSrc }}" alt="The current photo at full size" style="position: absolute; max-width: none; width: 2400px; height: 1400px; left: -30px; top: -16px">
+<div style="position: absolute; right: 24px; bottom: 24px; width: 300px; height: 200px; border: 1px solid #55585E; border-radius: 4px; overflow: hidden; background: #111">
+<img src="{{ curSrc }}" alt="" style="width: 300px; height: 200px; display: block">
+<div style="position: absolute; left: 112px; top: 44px; width: 86px; height: 50px; border: 2px solid #F0B341; box-sizing: border-box"></div>
+</div>
+</sc-if>
+<div style="position: absolute; left: 24px; top: 24px; display: flex; align-items: center; gap: 10px">
+<sc-if value="{{ isKept }}" hint-placeholder-val="{{ false }}"><span style="padding: 8px 14px; border-radius: 6px; background: #7AD39A; color: #12301D; font-weight: 600; font-size: 15px">Kept</span></sc-if>
+<sc-if value="{{ isCopied }}" hint-placeholder-val="{{ false }}"><span style="padding: 8px 14px; border-radius: 6px; background: #12301D; border: 1px solid #7AD39A; color: #7AD39A; font-weight: 600; font-size: 15px">Kept · copied to the output folder, locked</span></sc-if>
+<sc-if value="{{ isRejected }}" hint-placeholder-val="{{ false }}"><span style="padding: 8px 14px; border-radius: 6px; background: #B8443A; color: #FFFFFF; font-weight: 600; font-size: 15px">Rejected</span></sc-if>
+<sc-if value="{{ isUndecided }}" hint-placeholder-val="{{ true }}"><span style="padding: 8px 14px; border-radius: 6px; background: rgba(17,17,17,0.78); color: #C9CACC; font-weight: 500; font-size: 15px">Undecided</span></sc-if>
+<span style="padding: 8px 12px; border-radius: 6px; background: rgba(17,17,17,0.78); font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #F0B341">{{ zoomLabel }}</span>
+</div>
+</div>
+
+</div>
+
+<div style="height: 64px; box-sizing: border-box; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; background: #222326; border-top: 1px solid #34363A">
+<div style="display: flex; align-items: baseline; gap: 20px">
+<span style="font-weight: 600; font-size: 15px">2025-08-12 Free Trail</span>
+<span style="color: #C9CACC">Photo {{ pos }} of 8</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #C9CACC">{{ name }}</span>
+<span style="color: #A3A5A8">212 kept · 391 rejected · 1,136 undecided</span>
+</div>
+<div style="display: flex; align-items: center; gap: 4px">
+<button class="key" onClick="{{ prev }}"><span class="cap">F1</span>Previous</button>
+<button class="key" onClick="{{ next }}"><span class="cap">F2</span>Next</button>
+<button class="key" onClick="{{ keep }}"><span class="cap" style="border-color: #7AD39A; color: #7AD39A">F3</span>Keep</button>
+<button class="key" onClick="{{ reject }}"><span class="cap" style="border-color: #E0685C; color: #F08A80">F4</span>Reject</button>
+<button class="key" onClick="{{ keepOnly }}"><span class="cap">F5</span>Keep this, reject the rest</button>
+<button class="key" onClick="{{ zoom }}"><span class="cap">F6</span>100%</button>
+<span class="key"><span class="cap">F7</span><span class="cap">F8</span>Sequence</span>
+<button class="key" onClick="{{ undo }}"><span class="cap">F9</span>Undo</button>
+<a class="key" href="Finish.dc.html"><span class="cap">F10</span>Finish</a>
+<a class="key" href="Sessions.dc.html"><span class="cap">Esc</span>Sessions</a>
+</div>
+</div>
+
+<div style="height: 8px; display: flex; background: #3A3C40">
+<div style="width: 9%; background: #7AD39A"></div><div style="width: 14%; background: #B8443A"></div><div style="width: 3%; background: #7AD39A"></div><div style="width: 8.5%; background: #B8443A"></div><div style="width: 0.4%; background: #FFFFFF"></div>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2560,"height":1440}}'>
+class Component extends DCLogic {
+  state = { cur: 3, dec: ['c', 'r', '', '', '', '', '', ''], zoomed: false, undo: [] };
+  renderVals() {
+    const thumbs = ['/_blob/cf7ac82c0c77e50027392c40763d5ecc', '/_blob/404c46229751c68e0919e7b61cdaef83', '/_blob/26ff7c96237ddcbadc3ed466360f9335', '/_blob/1930938cb5ff291f8d0a074f864c7e25', '/_blob/41f3c456f815da6659240f7cfe2c889b', '/_blob/b51d65327d67e075c60fde2f390f3896', '/_blob/eb8788e0aea8129ddf22d32acc19fcc2', '/_blob/69455c5ceea43c88600089f547e6b23f'];
+    const fits = ['/_blob/75e9542209841ae8bd83a34f89b31036', '/_blob/9577e13d16f464863944c675b4de86c0', '/_blob/f38c8981026629f656829e1c8d93e4ec', '/_blob/4fc47f64c8bc66a02b695750d2242e4f', '/_blob/297ae649124b358da1b81122b1367725', '/_blob/21441b5c49e6ae84f96b4e45c6ee57a2', '/_blob/e3d8fb6ca54cf590e6cc376065b4c7fa', '/_blob/80fbc6b32985d3a576b140121e0e0b65'];
+    const crops = ['/_blob/fc9701302de1dfc0223854f1adf28e3e', '/_blob/77c2dfd1e434046c6bf12f1ee52870e7', '/_blob/3f84f43fa4a3d246e536e803ca10a4e7', '/_blob/66f4e61487dad5d8da413d86a9809b6b', '/_blob/6a9c3b0f7ebb324e3806fb8ed5d5071b', '/_blob/074901d7c1407c852f9cd28c757ff593', '/_blob/5f532746b95c0816d8b2f80e122d807c', '/_blob/dee315d5e6dfe6e62835a7706a654299'];
+    const s = this.state, n = fits.length;
+    const commit = (dec, cur) => this.setState({ dec: dec, cur: cur, undo: s.undo.concat([{ dec: s.dec, cur: s.cur }]) });
+    const mark = (m) => () => { if (s.dec[s.cur] === 'c') return; const d = s.dec.slice(); d[s.cur] = m; commit(d, Math.min(s.cur + 1, n - 1)); };
+    const d = s.dec[s.cur];
+    return {
+      frames: thumbs.map((id, i) => ({
+        src: id, num: i + 1, kept: s.dec[i] === 'k' || s.dec[i] === 'c', copied: s.dec[i] === 'c', rejected: s.dec[i] === 'r',
+        pick: () => this.setState({ cur: i }),
+        box: 'outline: 4px solid ' + (i === s.cur ? '#F0B341' : 'transparent'),
+        img: 'opacity: ' + (s.dec[i] === 'r' ? 0.35 : 1),
+      })),
+      curSrc: fits[s.cur], loupeSrc: crops[s.cur],
+      photoDim: 'opacity: ' + (d === 'r' ? 0.55 : 1),
+      whole: !s.zoomed, zoomed: s.zoomed,
+      zoomLabel: s.zoomed ? '100%' : 'Whole photo',
+      isKept: d === 'k', isCopied: d === 'c', isRejected: d === 'r', isUndecided: d === '',
+      pos: s.cur + 1,
+      name: '_65A' + (9745 + s.cur) + '.CR3',
+      prev: () => this.setState({ cur: Math.max(s.cur - 1, 0) }),
+      next: () => this.setState({ cur: Math.min(s.cur + 1, n - 1) }),
+      keep: mark('k'),
+      reject: mark('r'),
+      keepOnly: () => { if (d === 'c') return; commit(s.dec.map((x, i) => (x === 'c' ? 'c' : i === s.cur ? 'k' : 'r')), s.cur); },
+      zoom: () => this.setState({ zoomed: !s.zoomed }),
+      undo: () => { if (!s.undo.length) return; const u = s.undo[s.undo.length - 1]; this.setState({ dec: u.dec, cur: u.cur, undo: s.undo.slice(0, -1) }); },
+    };
+  }
+}
+</script>
+</body>
+</html>
