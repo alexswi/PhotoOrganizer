@@ -243,20 +243,29 @@ public sealed class PhotoLibrary : IDisposable
 
     /// <summary>
     /// How many Photos and Sessions are shown (as <see cref="ListSessions"/> shows them, so not the Developed Photos),
-    /// how many files are known and how many Duplicates are hidden.
+    /// how many Copies are known and how many Duplicates are hidden among the Photos shown.
     /// </summary>
-    public LibraryTotals Totals() => db.Query(null, """
-        WITH shown AS (SELECT session_id FROM photos
-                       WHERE session_id IS NOT NULL AND id NOT IN (SELECT photo_id FROM developed_photos))
-        SELECT
-            (SELECT COUNT(*) FROM shown),
-            (SELECT COUNT(DISTINCT session_id) FROM shown),
-            (SELECT COUNT(*) FROM copies),
-            (SELECT COUNT(DISTINCT photo_id) FROM copies)
-        """,
-        r => (Photos: r.GetInt32(0), Sessions: r.GetInt32(1), Files: r.GetInt32(2), PhotosWithAFile: r.GetInt32(3)))
-        .Select(c => new LibraryTotals(c.Photos, c.Sessions, c.Files, c.Files - c.PhotosWithAFile))
-        .Single();
+    public LibraryTotals Totals()
+    {
+        var (photos, sessions, copies) = db.Query(null, $"""
+            WITH shown AS (SELECT session_id FROM photos
+                           WHERE session_id IS NOT NULL AND id NOT IN (SELECT photo_id FROM {DevelopedFolders.PhotosView}))
+            SELECT (SELECT COUNT(*) FROM shown), (SELECT COUNT(DISTINCT session_id) FROM shown), (SELECT COUNT(*) FROM copies)
+            """,
+            r => (r.GetInt32(0), r.GetInt32(1), r.GetInt32(2))).Single();
+        // A Duplicate is a second Copy of a Photo shown, on the Sources: the Output folder holds the chosen Photos, not
+        // Duplicates. Matched in code, not with SQL LIKE, since paths hold '_'.
+        var output = OutputFolder;
+        var copiesOfShownPhotos = db.Query(null, $"""
+            SELECT c.photo_id, c.path FROM copies c JOIN photos p ON p.id = c.photo_id
+            WHERE p.session_id IS NOT NULL AND p.id NOT IN (SELECT photo_id FROM {DevelopedFolders.PhotosView})
+            """,
+            r => (PhotoId: r.GetInt64(0), Path: r.GetString(1)))
+            .Where(c => output == null || !Folders.Contains(output, c.Path))
+            .ToList();
+        int duplicates = copiesOfShownPhotos.Count - copiesOfShownPhotos.Select(c => c.PhotoId).Distinct().Count();
+        return new LibraryTotals(photos, sessions, copies, duplicates);
+    }
 
     /// <summary>
     /// The Sessions, newest first, with the Photos they offer for review: Developed Photos are not counted, and a Session

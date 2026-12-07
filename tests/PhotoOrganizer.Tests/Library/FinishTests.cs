@@ -91,6 +91,21 @@ public class FinishTests : IDisposable
     }
 
     [Fact]
+    public void A_copy_in_the_output_folder_is_not_counted_as_a_hidden_duplicate()
+    {
+        t.Photo("card/a.CR3", "2025-08-12 09:00:00");
+        var twice = t.Photo("card/b.CR3", "2025-08-12 09:05:00");
+        File.Copy(twice, t.PathOf("card/b-backup.CR3"));
+        var session = ScanAndDecide(Decision.Kept, Decision.Kept);
+
+        t.Library.Finish(t.Library.PlanFinish(session.Id));
+
+        var totals = t.Library.Totals();
+        Assert.Equal(2, totals.Photos);
+        Assert.Equal(1, totals.DuplicatesHidden);
+    }
+
+    [Fact]
     public void Sidecars_next_to_the_copy_travel_with_it()
     {
         t.Photo("card/065A0041.CR3", "2025-08-12 09:00:00");
