@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 using PhotoOrganizer.Core.Scanning;
 using PhotoOrganizer.Core.Storage;
@@ -21,11 +22,7 @@ public sealed record Source(long Id, string Path)
 public sealed record UnreadableFile(string Path, string Reason);
 
 /// <summary>What one scan did.</summary>
-public sealed record ScanResult(int FilesFound, int NewCopies, int NewPhotos, IReadOnlyList<UnreadableFile> Unreadable)
-{
-    /// <summary>Sources that were not there to scan, such as a memory card that is not in the reader.</summary>
-    public IReadOnlyList<string> NotConnected { get; init; } = [];
-}
+public sealed record ScanResult(int FilesFound, int NewCopies, int NewPhotos, IReadOnlyList<UnreadableFile> Unreadable);
 
 /// <summary>How far a running scan has got: CR3 files found so far, and the folder being read.</summary>
 public sealed record ScanProgress(int FilesFound, string Folder);
@@ -97,11 +94,11 @@ public sealed class PhotoLibrary : IDisposable
         var root = Folders.Normalize(folder);
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"Folder not found: {root}");
         AddSource(root);
-        return NewScanner().Scan([root], progress, cancellationToken);
+        return NewScanner(progress).Scan(root, cancellationToken);
     }
 
-    Scanner NewScanner() =>
-        new(db, new SkipRules(Drives, Enum.GetValues<SkippedFolder>().Where(IsSkipped).ToHashSet()), OutputFolder);
+    Scanner NewScanner(IProgress<ScanProgress>? progress) =>
+        new(db, new SkipRules(Drives, Enum.GetValues<SkippedFolder>().Where(IsSkipped).ToHashSet()), OutputFolder, progress);
 
     /// <summary>True when scans pass over folders of this kind. Every kind is skipped until the photographer says otherwise.</summary>
     public bool IsSkipped(SkippedFolder folder) => GetSetting(SkipSetting(folder)) != "0";
@@ -110,14 +107,6 @@ public sealed class PhotoLibrary : IDisposable
     public void SetSkipped(SkippedFolder folder, bool skip) => SetSetting(SkipSetting(folder), skip ? "1" : "0");
 
     static string SkipSetting(SkippedFolder folder) => "skip." + folder;
-
-    /// <summary>
-    /// Scans every Source (what the Scan button does). A Source that is not connected is passed over and named in
-    /// the result. Cancelling stops the walk, keeps what was found so far and throws <see cref="OperationCanceledException"/>;
-    /// a later scan finds whatever the cancelled one did not reach.
-    /// </summary>
-    public ScanResult ScanSources(IProgress<ScanProgress>? progress = null, CancellationToken cancellationToken = default) =>
-        NewScanner().Scan(ListSources().Select(s => s.Path).ToList(), progress, cancellationToken);
 
     /// <summary>
     /// Lets the app scan <paramref name="folder"/>, a whole drive (<c>G:\</c>) or a folder in one. Nothing is read
@@ -142,6 +131,92 @@ public sealed class PhotoLibrary : IDisposable
 
     /// <summary>Remembers <paramref name="folder"/> as the Output folder. It does not have to exist yet.</summary>
     public void SetOutputFolder(string folder) => SetSetting(OutputFolderSetting, Folders.Normalize(folder));
+
+    /// <summary>
+    /// Re-checks every known Source once, as the app does when it starts: new files become Copies (and Photos, placed in
+    /// the Session of their shooting day), files that are gone are no longer Copies (their Photos and everything recorded
+    /// about them stay), and a Source that cannot be found is reported as not connected with its Copies kept.
+    /// Nothing watches the disk afterwards.
+    /// </summary>
+    public SourceCheck RecheckSources(CancellationToken cancellationToken = default) => RecheckSources(progress: null, cancellationToken);
+
+    /// <summary>
+    /// <inheritdoc cref="RecheckSources(CancellationToken)"/>
+    /// This is also what the Scan button does, on the first run and from the Session list. A folder that is a Source
+    /// inside another Source is read once. Cancelling stops the walk, keeps what was found so far (dropping no Copy)
+    /// and throws <see cref="OperationCanceledException"/>; the next scan finds whatever the cancelled one did not reach.
+    /// </summary>
+    /// <param name="progress">Told the number of files found and the folder being read, from the scanning thread.</param>
+    public SourceCheck RecheckSources(IProgress<ScanProgress>? progress, CancellationToken cancellationToken = default)
+    {
+        var scanner = NewScanner(progress);
+        int newFiles = 0, newPhotos = 0, gone = 0, unreadable = 0;
+        var notConnected = new List<Source>();
+        var sources = ListSources();
+        foreach (var source in sources)
+        {
+            var inside = sources.Where(s => s.Id != source.Id && Folders.Contains(source.Path, s.Path) && !Folders.Contains(s.Path, source.Path))
+                .Select(s => s.Path).ToList();
+            var found = scanner.Recheck(source.Path, inside, cancellationToken);
+            if (!found.Connected) notConnected.Add(source);
+            newFiles += found.NewCopies;
+            newPhotos += found.NewPhotos;
+            gone += found.GoneCopies;
+            unreadable += found.Unreadable;
+        }
+        scanner.ReportProgress();
+        var check = new SourceCheck(DateTime.UtcNow, newFiles, newPhotos, gone, notConnected, unreadable);
+        Remember(check);
+        return check;
+    }
+
+    void Remember(SourceCheck check)
+    {
+        using var tx = db.BeginTransaction();
+        var id = db.Scalar(tx, """
+            INSERT INTO source_checks (checked_at, new_files, new_photos, files_gone, unreadable_files)
+            VALUES ($at, $new, $photos, $gone, $unreadable)
+            RETURNING id
+            """,
+            ("$at", check.CheckedAtUtc.ToString("O", CultureInfo.InvariantCulture)), ("$new", check.NewFiles),
+            ("$photos", check.NewPhotos), ("$gone", check.FilesGone), ("$unreadable", check.UnreadableFiles));
+        foreach (var source in check.NotConnected)
+            db.Execute(tx, "INSERT INTO source_check_not_connected (check_id, source_id) VALUES ($check, $source)",
+                ("$check", id), ("$source", source.Id));
+        tx.Commit();
+    }
+
+    /// <summary>The last re-check of the Sources, or null if they were never re-checked.</summary>
+    public SourceCheck? LastSourceCheck()
+    {
+        var last = db.Query(null, """
+            SELECT id, checked_at, new_files, new_photos, files_gone, unreadable_files
+            FROM source_checks ORDER BY id DESC LIMIT 1
+            """,
+            r => (Id: r.GetInt64(0),
+                At: DateTime.Parse(r.GetString(1), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+                New: r.GetInt32(2), Photos: r.GetInt32(3), Gone: r.GetInt32(4), Unreadable: r.GetInt32(5)))
+            .SingleOrDefault();
+        if (last.Id == 0) return null;
+        var notConnected = db.Query(null, """
+            SELECT s.id, s.path, s.memory_card FROM source_check_not_connected n JOIN sources s ON s.id = n.source_id
+            WHERE n.check_id = $check ORDER BY s.id
+            """,
+            r => new Source(r.GetInt64(0), r.GetString(1)) { IsMemoryCard = r.GetInt64(2) != 0 }, ("$check", last.Id));
+        return new SourceCheck(last.At, last.New, last.Photos, last.Gone, notConnected, last.Unreadable);
+    }
+
+    /// <summary>How many Photos and Sessions are shown, how many files are known and how many Duplicates are hidden.</summary>
+    public LibraryTotals Totals() => db.Query(null, """
+        SELECT
+            (SELECT COUNT(*) FROM photos WHERE session_id IS NOT NULL),
+            (SELECT COUNT(DISTINCT session_id) FROM photos WHERE session_id IS NOT NULL),
+            (SELECT COUNT(*) FROM copies),
+            (SELECT COUNT(DISTINCT photo_id) FROM copies)
+        """,
+        r => (Photos: r.GetInt32(0), Sessions: r.GetInt32(1), Files: r.GetInt32(2), PhotosWithAFile: r.GetInt32(3)))
+        .Select(c => new LibraryTotals(c.Photos, c.Sessions, c.Files, c.Files - c.PhotosWithAFile))
+        .Single();
 
     /// <summary>The Sessions, newest first.</summary>
     public IReadOnlyList<SessionSummary> ListSessions() => db.Query(null, """

@@ -30,18 +30,18 @@ sealed class RunningScan : IProgress<ScanProgress>
         return scan;
     }
 
-    /// <summary>The scan's result, or null when it was cancelled. Completes on the screen thread.</summary>
-    public Task<ScanResult?> Finished { get; private set; } = Task.FromResult<ScanResult?>(null);
+    /// <summary>What the scan found, or null when it was cancelled. Completes on the screen thread.</summary>
+    public Task<SourceCheck?> Finished { get; private set; } = Task.FromResult<SourceCheck?>(null);
 
     public bool IsCancelled => cancel.IsCancellationRequested;
 
     public void Cancel() => cancel.Cancel();
 
-    async Task<ScanResult?> RunAsync(PhotoLibrary library)
+    async Task<SourceCheck?> RunAsync(PhotoLibrary library)
     {
         try
         {
-            return await Task.Run(() => library.ScanSources(this, cancel.Token));
+            return await Task.Run(() => library.RecheckSources(this, cancel.Token));
         }
         catch (OperationCanceledException)
         {

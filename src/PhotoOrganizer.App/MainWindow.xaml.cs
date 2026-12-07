@@ -1,7 +1,9 @@
 ﻿using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Media;
 using Microsoft.Win32;
 using PhotoOrganizer.Core;
 
@@ -57,8 +59,68 @@ public partial class MainWindow : Window
                 return;
             }
         }
+        else
+        {
+            // Re-check every known Source once, then show the list. Nothing watches the disk afterwards.
+            ShowStatus("Checking sources …");
+            try
+            {
+                await Task.Run(() => library.RecheckSources());
+            }
+            catch (Exception ex)
+            {
+                checkFailure = ex.Message;
+            }
+        }
         ShowSessions();
     }
+
+    /// <summary>Set when the re-check on start failed; the list is shown anyway, from the database.</summary>
+    string? checkFailure;
+
+    /// <summary>The right of the header: "Sources checked today at 09:12 · 14 new photos · G:\DCIM not connected".</summary>
+    void ShowLastCheck()
+    {
+        SourcesChecked.Inlines.Clear();
+        if (checkFailure != null)
+        {
+            SourcesChecked.Inlines.Add(new Run($"The sources could not be checked: {checkFailure}") { Foreground = (Brush)FindResource("Amber") });
+            return;
+        }
+        var check = library.LastSourceCheck();
+        if (check == null) return;
+
+        SourcesChecked.Inlines.Add(new Run($"Sources checked {WhenText(check.CheckedAtUtc.ToLocalTime(), DateTime.Now)}"));
+        var findings = new List<Run>();
+        if (check.NewPhotos > 0)
+            findings.Add(new Run(Count(check.NewPhotos, "new photo", "new photos")) { Foreground = (Brush)FindResource("Amber") });
+        if (check.NewFiles > check.NewPhotos)
+            findings.Add(new Run(Count(check.NewFiles - check.NewPhotos, "new copy of a photo already listed", "new copies of photos already listed")));
+        if (check.FilesGone > 0)
+            findings.Add(new Run(Count(check.FilesGone, "file gone", "files gone")));
+        if (check.UnreadableFiles > 0)
+            findings.Add(new Run(Count(check.UnreadableFiles, "file could not be read", "files could not be read")));
+        foreach (var source in check.NotConnected)
+            findings.Add(new Run($"{source.Path} not connected"));
+        if (findings.Count == 0)
+            findings.Add(new Run("nothing new"));
+        foreach (var finding in findings)
+        {
+            SourcesChecked.Inlines.Add(new Run(" · "));
+            SourcesChecked.Inlines.Add(finding);
+        }
+    }
+
+    static string WhenText(DateTime at, DateTime now)
+    {
+        var time = at.ToString("HH:mm", CultureInfo.InvariantCulture);
+        if (at.Date == now.Date) return $"today at {time}";
+        if (at.Date == now.Date.AddDays(-1)) return $"yesterday at {time}";
+        return $"on {at.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} at {time}";
+    }
+
+    static string Count(int n, string one, string many) =>
+        n == 1 ? $"1 {one}" : string.Create(CultureInfo.InvariantCulture, $"{n:N0} {many}");
 
     string? AskForFolder()
     {
@@ -69,7 +131,10 @@ public partial class MainWindow : Window
     void ShowSessions()
     {
         var sessions = library.ListSessions();
-        Summary.Text = string.Create(CultureInfo.InvariantCulture, $"{sessions.Sum(s => s.PhotoCount):N0} photos in {sessions.Count:N0} sessions");
+        var totals = library.Totals();
+        Summary.Text = $"{Count(totals.Photos, "photo", "photos")} in {Count(totals.Sessions, "session", "sessions")} shown"
+            + $" · {Count(totals.DuplicatesHidden, "duplicate", "duplicates")} hidden";
+        ShowLastCheck();
         SessionList.ItemsSource = sessions.Select(s => new SessionRow(
             s.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             s.PhotoCount == 1 ? "1 photo" : string.Create(CultureInfo.InvariantCulture, $"{s.PhotoCount:N0} photos"))).ToList();

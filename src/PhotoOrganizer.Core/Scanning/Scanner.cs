@@ -7,69 +7,122 @@ using PhotoOrganizer.Core.Storage;
 namespace PhotoOrganizer.Core.Scanning;
 
 /// <summary>
-/// Walks the Sources for CR3 files and records them as Photos and Copies, then proposes Sessions for new Photos.
-/// Everything one scan records is committed together, also when it is cancelled, so the library stays consistent and
-/// the next scan picks up whatever this one did not reach.
+/// Walks folders for CR3 files and records them as Photos and Copies, then proposes Sessions for new Photos.
+/// One instance serves one scan, which may walk several Sources: it counts the files found across all of them for
+/// <paramref name="progress"/>. What a walk records is committed, also when it is cancelled, so the library stays
+/// consistent and the next scan picks up whatever this one did not reach.
 /// </summary>
 /// <remarks>
 /// A Photo is "first met in the Output folder" when the scan that first finds it finds a Copy of it inside
 /// <paramref name="outputFolder"/>, wherever else that scan also finds it. Such a Photo is never proposed for a
 /// Session, so it is not offered for review, also when it turns up in a Source later.
 /// </remarks>
-sealed class Scanner(SqliteConnection db, SkipRules skipRules, string? outputFolder)
+sealed class Scanner(SqliteConnection db, SkipRules skipRules, string? outputFolder, IProgress<ScanProgress>? progress = null)
 {
-    /// <summary>Photos this scan added to the library.</summary>
-    readonly HashSet<long> newPhotos = [];
-
     /// <summary>How often, at most, progress is reported while files are found inside one folder.</summary>
     static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(100);
 
-    /// <param name="roots">Normalized folders to walk. A root that does not exist is reported as not connected.</param>
-    public ScanResult Scan(IReadOnlyList<string> roots, IProgress<ScanProgress>? progress, CancellationToken cancellationToken)
-    {
-        int found = 0, newCopies = 0, newPhotoCount = 0;
-        var unreadable = new List<UnreadableFile>();
-        var notConnected = new List<string>();
-        var lastReport = System.Diagnostics.Stopwatch.StartNew();
-        var lastFolder = "";
-        using var tx = db.BeginTransaction();
+    /// <summary>Photos this scan added to the library.</summary>
+    readonly HashSet<long> newPhotos = [];
+    readonly System.Diagnostics.Stopwatch sinceReport = System.Diagnostics.Stopwatch.StartNew();
+    int filesFound;
+    string folderBeingRead = "";
 
-        foreach (var root in OutermostOnly(roots))
+    /// <summary>Walks one folder and records what it holds. Copies that are gone are not looked for.</summary>
+    public ScanResult Scan(string root, CancellationToken cancellationToken)
+    {
+        using var tx = db.BeginTransaction();
+        var walk = Walk(tx, root, [], cancellationToken);
+        ProposeSessions(tx);
+        tx.Commit();
+        ReportProgress();
+        cancellationToken.ThrowIfCancellationRequested();
+        return new ScanResult(walk.Present.Count, walk.NewCopies, walk.NewPhotos, walk.Unreadable);
+    }
+
+    /// <summary>Tells <c>progress</c> the files found so far and the folder being read.</summary>
+    public void ReportProgress()
+    {
+        progress?.Report(new ScanProgress(filesFound, folderBeingRead));
+        sinceReport.Restart();
+    }
+
+    /// <summary>What one walk of a folder did. <see cref="Present"/> holds every CR3 file enumerated, read or not.</summary>
+    sealed record WalkResult(HashSet<string> Present, int NewCopies, int NewPhotos, List<UnreadableFile> Unreadable, bool Completed);
+
+    /// <param name="otherSources">Sources inside <paramref name="root"/>: they are walked on their own, so not here.</param>
+    WalkResult Walk(SqliteTransaction tx, string root, IReadOnlyCollection<string> otherSources, CancellationToken cancellationToken)
+    {
+        int newCopies = 0, newPhotoCount = 0;
+        var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unreadable = new List<UnreadableFile>();
+        bool completed = true;
+        foreach (var path in Cr3Files(root, otherSources, cancellationToken))
         {
-            if (cancellationToken.IsCancellationRequested) break;
-            if (!Directory.Exists(root))
+            if (cancellationToken.IsCancellationRequested) { completed = false; break; }
+            present.Add(path);
+            filesFound++;
+            if (sinceReport.Elapsed >= ProgressInterval) ReportProgress();
+            if (Record(tx, path, unreadable) is var (copyIsNew, photoIsNew))
             {
-                notConnected.Add(root);
-                continue;
-            }
-            foreach (var path in Cr3Files(root, folder => progress?.Report(new ScanProgress(found, lastFolder = folder)), cancellationToken))
-            {
-                if (cancellationToken.IsCancellationRequested) break;
-                found++;
-                if (lastReport.Elapsed >= ProgressInterval)
-                {
-                    progress?.Report(new ScanProgress(found, lastFolder));
-                    lastReport.Restart();
-                }
-                if (Record(tx, path, unreadable) is var (copyIsNew, photoIsNew))
-                {
-                    if (copyIsNew) newCopies++;
-                    if (photoIsNew) newPhotoCount++;
-                }
+                if (copyIsNew) newCopies++;
+                if (photoIsNew) newPhotoCount++;
             }
         }
-        progress?.Report(new ScanProgress(found, lastFolder));
+        if (cancellationToken.IsCancellationRequested) completed = false;
+        return new WalkResult(present, newCopies, newPhotoCount, unreadable, completed);
+    }
+
+    /// <summary>
+    /// Re-checks one known Source. A Source whose folder cannot be found is not connected: its Copies are kept.
+    /// Otherwise new files are recorded, and the Copies under the folder that the walk no longer found are dropped;
+    /// their Photos stay. Copies are only dropped after a walk that ran to the end with the folder still there.
+    /// </summary>
+    /// <param name="otherSources">Sources inside <paramref name="root"/>: walked, and their gone Copies dropped, on their own.</param>
+    public FolderCheck Recheck(string root, IReadOnlyCollection<string> otherSources, CancellationToken cancellationToken)
+    {
+        if (!Directory.Exists(root)) return FolderCheck.NotConnected;
+
+        using var tx = db.BeginTransaction();
+        WalkResult walk;
+        try
+        {
+            walk = Walk(tx, root, otherSources, cancellationToken);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // The folder went away during the walk (a card pulled out): nothing from this walk is kept.
+            return FolderCheck.NotConnected;
+        }
+
+        int gone = 0;
+        if (walk.Completed && Directory.Exists(root))
+            gone = DropGoneCopies(tx, root, walk.Present, otherSources);
 
         ProposeSessions(tx);
         tx.Commit();
         cancellationToken.ThrowIfCancellationRequested();
-        return new ScanResult(found, newCopies, newPhotoCount, unreadable) { NotConnected = notConnected };
+        return new FolderCheck(true, walk.NewCopies, walk.NewPhotos, gone, walk.Unreadable.Count);
     }
 
-    /// <summary>Drops a root that lies inside another root, so no folder is walked twice.</summary>
-    static IEnumerable<string> OutermostOnly(IReadOnlyList<string> roots) =>
-        roots.Where(r => !roots.Any(other => !string.Equals(other, r, StringComparison.OrdinalIgnoreCase) && Folders.Contains(other, r)))
-            .Distinct(StringComparer.OrdinalIgnoreCase);
+    public sealed record FolderCheck(bool Connected, int NewCopies, int NewPhotos, int GoneCopies, int Unreadable)
+    {
+        public static readonly FolderCheck NotConnected = new(false, 0, 0, 0, 0);
+    }
+
+    /// <summary>
+    /// Drops every Copy under <paramref name="root"/> that is not in <paramref name="present"/>, leaving those under
+    /// <paramref name="otherSources"/> to their own walk. Matched in code, not with SQL LIKE, since paths hold '_'.
+    /// </summary>
+    int DropGoneCopies(SqliteTransaction tx, string root, HashSet<string> present, IReadOnlyCollection<string> otherSources)
+    {
+        var gone = db.Query(tx, "SELECT id, path FROM copies", r => (Id: r.GetInt64(0), Path: r.GetString(1)))
+            .Where(c => Folders.Contains(root, c.Path) && !present.Contains(c.Path) && !otherSources.Any(s => Folders.Contains(s, c.Path)))
+            .ToList();
+        foreach (var copy in gone)
+            db.Execute(tx, "DELETE FROM copies WHERE id = $id", ("$id", copy.Id));
+        return gone.Count;
+    }
 
     /// <summary>Records the file at <paramref name="path"/>. Null when it is unchanged since the last scan or cannot be read.</summary>
     (bool CopyIsNew, bool PhotoIsNew)? Record(SqliteTransaction tx, string path, List<UnreadableFile> unreadable)
@@ -103,12 +156,12 @@ sealed class Scanner(SqliteConnection db, SkipRules skipRules, string? outputFol
     }
 
     /// <summary>
-    /// The CR3 files under <paramref name="root"/>, folder by folder. <paramref name="entering"/> is told each folder
-    /// as it is read. Folders the skip rules name are passed over; hidden and system folders are walked otherwise,
-    /// so turning a skip off really scans that folder. Folders that cannot be opened are passed over.
-    /// Links (junctions, symbolic links) are not followed, so no folder is walked twice and no walk loops.
+    /// The CR3 files under <paramref name="root"/>, folder by folder; progress is told each folder as it is read.
+    /// Folders the skip rules name, and <paramref name="otherSources"/>, are passed over; hidden and system folders
+    /// are walked otherwise, so turning a skip off really scans that folder. Folders that cannot be opened are passed
+    /// over. Links (junctions, symbolic links) are not followed, so no folder is walked twice and no walk loops.
     /// </summary>
-    IEnumerable<string> Cr3Files(string root, Action<string> entering, CancellationToken cancellationToken)
+    IEnumerable<string> Cr3Files(string root, IReadOnlyCollection<string> otherSources, CancellationToken cancellationToken)
     {
         var options = new EnumerationOptions
         {
@@ -121,7 +174,8 @@ sealed class Scanner(SqliteConnection db, SkipRules skipRules, string? outputFol
         while (folders.Count > 0 && !cancellationToken.IsCancellationRequested)
         {
             var folder = folders.Pop();
-            entering(folder);
+            folderBeingRead = folder;
+            ReportProgress();
             IEnumerable<string> files, subfolders;
             try
             {
@@ -136,7 +190,8 @@ sealed class Scanner(SqliteConnection db, SkipRules skipRules, string? outputFol
                 if (string.Equals(Path.GetExtension(file), ".cr3", StringComparison.OrdinalIgnoreCase))   // "*.cr3" also matches "x.cr3x" on Windows
                     yield return file;
             foreach (var subfolder in subfolders)
-                if (!skipRules.Skips(subfolder)) folders.Push(subfolder);
+                if (!skipRules.Skips(subfolder) && !otherSources.Contains(subfolder, StringComparer.OrdinalIgnoreCase))
+                    folders.Push(subfolder);
         }
     }
 

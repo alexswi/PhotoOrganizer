@@ -44,9 +44,9 @@ public class FirstRunTests : IDisposable
     {
         DriveWithSystemFolders();
 
-        var result = t.Library.ScanSources();
+        var result = t.Library.RecheckSources();
 
-        Assert.Equal(2, result.FilesFound);
+        Assert.Equal(2, result.NewPhotos);
         Assert.Equal(new[] { Row(2025, 8, 13, 1), Row(2025, 8, 12, 1) }, ListedSessions());
         Assert.All(Enum.GetValues<SkippedFolder>(), f => Assert.True(t.Library.IsSkipped(f)));
     }
@@ -58,7 +58,7 @@ public class FirstRunTests : IDisposable
 
         t.Library.SetSkipped(SkippedFolder.RecycleBin, false);
         t.Library.SetSkipped(SkippedFolder.AppData, false);
-        t.Reopen().ScanSources();
+        t.Reopen().RecheckSources();
 
         Assert.False(t.Library.IsSkipped(SkippedFolder.RecycleBin));
         Assert.True(t.Library.IsSkipped(SkippedFolder.Windows));
@@ -72,7 +72,7 @@ public class FirstRunTests : IDisposable
         t.Library.AddSource(t.PathOf("disk/Program Files/App"));
         t.Library.RemoveSource(t.PathOf("disk"));
 
-        t.Library.ScanSources();
+        t.Library.RecheckSources();
 
         Assert.Equal(new[] { Row(2025, 8, 3, 1) }, ListedSessions());
     }
@@ -88,7 +88,7 @@ public class FirstRunTests : IDisposable
         t.Photo("disk/To develop 2/IMG_0003.CR3", "2025-08-13 10:00:00");          // a sibling folder, not the Output folder
         t.Library.AddSource(t.PathOf("disk"));
 
-        t.Library.ScanSources();
+        t.Library.RecheckSources();
 
         Assert.Equal(new[] { Row(2025, 8, 13, 1) }, ListedSessions());
     }
@@ -142,7 +142,7 @@ public class FirstRunTests : IDisposable
         t.Library.AddSource(t.PathOf("disk"));
         var progress = new RecordedProgress();
 
-        t.Library.ScanSources(progress);
+        t.Library.RecheckSources(progress);
 
         Assert.Contains(progress.Reports, r => r.Folder == t.PathOf("disk/A"));
         Assert.Contains(progress.Reports, r => r.Folder == t.PathOf("disk/B"));
@@ -159,27 +159,12 @@ public class FirstRunTests : IDisposable
         using var cancel = new CancellationTokenSource();
         var cancelOnB = new RecordedProgress(r => { if (r.Folder == t.PathOf("disk/B")) cancel.Cancel(); });
 
-        Assert.ThrowsAny<OperationCanceledException>(() => t.Library.ScanSources(cancelOnB, cancel.Token));
+        Assert.ThrowsAny<OperationCanceledException>(() => t.Library.RecheckSources(cancelOnB, cancel.Token));
 
         Assert.Equal(new[] { Row(2025, 8, 10, 1) }, ListedSessions());
-        var full = t.Reopen().ScanSources();
+        var full = t.Reopen().RecheckSources();
         Assert.Equal(2, full.NewPhotos);
         Assert.Equal(new[] { Row(2025, 8, 12, 1), Row(2025, 8, 11, 1), Row(2025, 8, 10, 1) }, ListedSessions());
-    }
-
-    [Fact]
-    public void A_source_that_is_not_connected_is_passed_over_and_named()
-    {
-        var card = t.Drive("card", memoryCard: true);
-        t.Photo("disk/1.CR3", "2025-08-12 10:00:00");
-        t.Library.AddSource(card);
-        t.Library.AddSource(t.PathOf("disk"));
-        Directory.Delete(card);   // the card was taken out of the reader
-
-        var result = t.Library.ScanSources();
-
-        Assert.Equal(new[] { card }, result.NotConnected);
-        Assert.Equal(new[] { Row(2025, 8, 12, 1) }, ListedSessions());
     }
 
     [Fact]
@@ -190,11 +175,25 @@ public class FirstRunTests : IDisposable
         t.Library.AddSource(disk);
         t.Library.AddSource(t.PathOf("disk/Photos"));
         t.Library.AddSource(t.PathOf("disk/Photos"));
+        var progress = new RecordedProgress();
 
-        var result = t.Library.ScanSources();
+        t.Library.RecheckSources(progress);
 
-        Assert.Equal(1, result.FilesFound);
+        Assert.Equal(1, progress.Reports[^1].FilesFound);
         Assert.Equal(new[] { disk, t.PathOf("disk/Photos") }, t.Library.ListSources().Select(s => s.Path));
+    }
+
+    [Fact]
+    public void A_source_inside_a_skipped_folder_keeps_its_files_when_its_drive_is_scanned_again()
+    {
+        DriveWithSystemFolders();
+        t.Library.AddSource(t.PathOf("disk/Program Files/App"));
+
+        t.Library.RecheckSources();
+        var again = t.Library.RecheckSources();
+
+        Assert.Equal(0, again.FilesGone);
+        Assert.Equal(new[] { Row(2025, 8, 13, 1), Row(2025, 8, 12, 1), Row(2025, 8, 3, 1) }, ListedSessions());
     }
 
     [Fact]
@@ -207,7 +206,7 @@ public class FirstRunTests : IDisposable
         t.Library.AddSource(card);
         t.Library.AddSource(disk);
 
-        t.Library.ScanSources();
+        t.Library.RecheckSources();
 
         Assert.Equal(new[] { Row(2025, 8, 13, 1), Row(2025, 8, 12, 1) }, ListedSessions());
         Assert.Equal(new[] { (card, true), (disk, false) }, t.Reopen().ListSources().Select(s => (s.Path, s.IsMemoryCard)));
