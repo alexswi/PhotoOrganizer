@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using PhotoOrganizer.Core.Cr3;
 using PhotoOrganizer.Core.Developed;
+using PhotoOrganizer.Core.Finish;
 using PhotoOrganizer.Core.Review;
 using PhotoOrganizer.Core.Scanning;
 using PhotoOrganizer.Core.Sessions;
@@ -311,6 +312,50 @@ public sealed class PhotoLibrary : IDisposable
     public SessionSummary? SplitSession(long sessionId, long photoId) =>
         new SessionEdits(db).Split(sessionId, photoId) is { } newSession
             ? ListSessions().Single(s => s.Id == newSession)
+            : null;
+
+    /// <summary>
+    /// Works out what Finish would do for a Session, as its summary shows it: which Kept Photos are copied, with their
+    /// Sidecars, under which names into the Session's subfolder of the Output folder, which are there already, and the
+    /// Session's counts. Writes nothing, on disk or in the library. <see cref="Finish"/> carries out this plan.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">There is no Session with this id, or it offers no Photo for review.</exception>
+    /// <exception cref="InvalidOperationException">No Output folder has been chosen.</exception>
+    public FinishPlan PlanFinish(long sessionId)
+    {
+        var session = ListSessions().FirstOrDefault(s => s.Id == sessionId)
+            ?? throw new KeyNotFoundException($"There is no Session {sessionId}.");
+        var output = OutputFolder ?? throw new InvalidOperationException("No Output folder has been chosen.");
+        return new FinishPlanner(db, Drives, output).Plan(session);
+    }
+
+    /// <summary>
+    /// Finish's copy, as the photographer agreed to it in the summary: carries out <paramref name="plan"/> exactly.
+    /// Each Kept Photo is copied, with its Sidecars, under the name the plan gave it, and recorded as a Copy in the Output
+    /// folder as soon as it is in place. Source files are only read (ADR 0001); nothing in the Output folder is
+    /// overwritten. When every planned Photo is copied, the Session is recorded as finished (<see cref="FinishedAt"/>),
+    /// also when the plan had nothing to copy. A copy that is cancelled or fails is not recorded as finished; what it
+    /// copied stays recorded, and the next plan holds the rest.
+    /// </summary>
+    /// <param name="progress">Told how far the copy has got, from the copying thread.</param>
+    /// <exception cref="OperationCanceledException">The copy was cancelled.</exception>
+    /// <exception cref="IOException">A file could not be read or written, or one with a planned name has appeared since.</exception>
+    public FinishResult Finish(FinishPlan plan, IProgress<FinishProgress>? progress = null, CancellationToken cancellationToken = default) =>
+        new FinishCopier(db).Carry(plan, progress, cancellationToken);
+
+    /// <summary>
+    /// True when the Photo has a Copy in the Output folder that the library knows of, such as one Finish copied there.
+    /// Worked out from the Copies, not stored.
+    /// </summary>
+    public bool IsCopiedToOutputFolder(long photoId) =>
+        OutputFolder is { } output
+        && db.Query(null, "SELECT path FROM copies WHERE photo_id = $photo", r => r.GetString(0), ("$photo", photoId))
+            .Any(path => Folders.Contains(output, path));
+
+    /// <summary>When a Finish of the Session last copied everything it planned (UTC), or null if none ever did.</summary>
+    public DateTime? FinishedAt(long sessionId) =>
+        db.Scalar(null, "SELECT finished_at FROM sessions WHERE id = $id", ("$id", sessionId)) is string at
+            ? DateTime.Parse(at, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)
             : null;
 
     /// <summary>The innermost Source folder holding <paramref name="path"/>, or null.</summary>

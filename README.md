@@ -28,17 +28,20 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   Scan). `--output <folder>` chooses the Output folder up front; `--scan <folder>` adds a Source. With both, the app
   scans that folder on start and opens on the Session list, which is the quickest way to a list in a smoke test.
   Never press Scan on real drives in a test launch: tick or `--scan` a temporary folder.
-- In the Session list Enter opens the review of the selected Session, S scans the Sources again, W goes back to the
+- In the Session list Enter opens the review of the selected Session, F10 its Finish summary, S scans the Sources again, W goes back to the
   drives and folders, and Esc quits (or cancels a running scan). In the review, F1/F2 (or Up/Down) step through the
   Photos, F3 marks the current Photo Kept and F4 Rejected (both move on to the next Photo; a held key decides once),
   F5 keeps the current Photo and rejects the rest of its Sequence (then goes to the next Sequence), F9 undoes the
   last of these, a whole F5 as one step (press again to walk back; the history lasts until the review is left or the Session is split),
   F7/F8 (or Left/Right) jump between Sequences, X splits the Session at the current Photo (the review carries
-  on in the new Session), and Esc goes back to the list. On a wide monitor (at least twice as wide as tall, such as
+  on in the new Session), F10 opens the Finish summary of the Session, and Esc goes back to the list. On a wide monitor (at least twice as wide as tall, such as
   21:9) the loupe pane on the right shows part of the Photo at 100% (F6: 200%); click or drag on the whole Photo, or
   drag in the loupe, to move the spot it shows. On a monitor that isn't wide (16:9) there is no loupe pane: F6
   switches the Photo between whole and 100% (a click on the whole Photo goes to 100% there), drag to pan, and a
   navigator in the corner shows where the 100% view is. Both use the same spot.
+- In the Finish summary Enter copies the Kept Photos exactly as shown (with nothing new to copy it only records that
+  Finish was run), Esc stops a running copy, and otherwise goes back to where F10 was pressed. A smoke test of Finish
+  must use an Output folder and Sources in a temporary folder.
 - The window opens on the monitor it was last on; the first time, on the widest one.
 
 ## Layout
@@ -52,7 +55,7 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
 - **`PhotoLibrary`** (`Core/PhotoLibrary.cs`) is the main seam: `Open(dataDirectory, drives)`, `Scan(folder)`,
   `RecheckSources(progress, ct)` (run on start and by the Scan button), `LastSourceCheck()`, `Totals()`,
   `ListSessions()`, `ListSources()`, `AddSource`/`RemoveSource`, `OutputFolder`/`SetOutputFolder`,
-  `IsSkipped`/`SetSkipped`, `OpenReview(sessionId)`, `SplitSession(sessionId, photoId)`, `LastMonitor`,
+  `IsSkipped`/`SetSkipped`, `OpenReview(sessionId)`, `SplitSession(sessionId, photoId)`, `PlanFinish`/`Finish`, `LastMonitor`,
   `ListDevelopedFolders()`/`SetDevelopedFolder`, `IsInDevelopedFolder(path)`, `IsDeveloped(photoId)`. Screens and
   tests call the same operations.
 - **Developed** (`Core/Developed/DevelopedFolders.cs`) is worked out from the Copies when asked, never stored on the
@@ -77,6 +80,13 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   can). The screen is `App/Review/ReviewScreen`, shown over the list by `MainWindow`; `App/Review/ReviewImages`
   decodes off the screen thread, and `App/Review/PixelView` draws part of a Photo at true 100% (one photo pixel per
   physical screen pixel) around the `Loupe`'s spot.
+- **Finish** is `Core/Finish`: `PhotoLibrary.PlanFinish(sessionId)` works out a `FinishPlan` (the Session's counts and
+  a `CopyPlan`: subfolder, each Kept Photo's file and Sidecars with the name it arrives under, those already in the
+  Output folder, those that cannot be reached, free space) and writes nothing; `PhotoLibrary.Finish(plan, progress, ct)`
+  carries out exactly that plan. Files are written under a temporary name and then given their name without
+  overwriting, and recorded as Copies in the Output folder (`IsCopiedToOutputFolder(photoId)`); a Finish that copied
+  everything it planned sets `FinishedAt(sessionId)`. Clean-up adds its own part to `FinishPlan` beside `Copy`. The
+  screen is `App/Finish/FinishScreen`.
 - **CR3 reading** is `Core/Cr3/Cr3Reader`.
 - **Schema changes** are numbered SQL files in `src/PhotoOrganizer.Core/Storage/Migrations`; see the README there.
 - **Test helpers** in `tests/PhotoOrganizer.Tests/Support`: `TempLibrary` (temporary folder tree plus temporary

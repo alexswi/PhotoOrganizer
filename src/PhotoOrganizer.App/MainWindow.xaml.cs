@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using PhotoOrganizer.App.Finish;
 using PhotoOrganizer.App.Review;
 using PhotoOrganizer.Core;
 
@@ -121,7 +122,7 @@ public partial class MainWindow : Window
     {
         FirstRun.Visibility = Visibility.Collapsed;
         OutputFolderPath.Text = library.OutputFolder;
-        SetKeyBar(("Choose a session", ["↑", "↓"]), ("Review", ["Enter"]), ("Scan", ["S"]), ("Where to look", ["W"]), ("Quit", ["Esc"]));
+        SetKeyBar(("Choose a session", ["↑", "↓"]), ("Review", ["Enter"]), ("Finish", ["F10"]), ("Scan", ["S"]), ("Where to look", ["W"]), ("Quit", ["Esc"]));
         ShowSessions();
     }
 
@@ -138,7 +139,14 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        if (scan != null)
+        if (finishing is { IsCopying: true })
+        {
+            // The library is in use on the copying thread: stop the copy first, then close.
+            closeWhenCopyEnds = true;
+            finishing.CancelCopy();
+            e.Cancel = true;
+        }
+        else if (scan != null)
         {
             // The library is in use on the scanning thread: stop the scan first, then close.
             closeWhenScanEnds = true;
@@ -201,7 +209,7 @@ public partial class MainWindow : Window
     /// </summary>
     void RememberMonitor()
     {
-        if (scan == null && Monitors.Current(this) is { } monitor) library.LastMonitor = monitor;
+        if (scan == null && finishing is not { IsCopying: true } && Monitors.Current(this) is { } monitor) library.LastMonitor = monitor;
     }
 
     /// <summary>Fills the Session list and selects <paramref name="select"/>, or the first row.</summary>
@@ -261,6 +269,8 @@ public partial class MainWindow : Window
             return;
         }
         if (Keyboard.Modifiers != ModifierKeys.None) return;
+        // A screen on top (review, Finish) takes its own keys; one that reaches here must not move the list or quit.
+        if (ScreenOnTop.Visibility == Visibility.Visible) return;
         switch (e.Key)
         {
             case Key.Escape:
@@ -277,6 +287,11 @@ public partial class MainWindow : Window
                 break;
             case Key.Enter when SessionList.SelectedItem is SessionRow row:
                 OpenReview(row.Session);
+                e.Handled = true;
+                break;
+            // F10 arrives as Key.System; handled, so Windows does not enter menu mode.
+            case Key.System when e.SystemKey == Key.F10:
+                if (SessionList.SelectedItem is SessionRow selected) OpenFinish(selected.Session, fromReview: null);
                 e.Handled = true;
                 break;
         }
@@ -303,6 +318,7 @@ public partial class MainWindow : Window
             (SessionList.ItemContainerGenerator.ContainerFromItem(SessionList.SelectedItem) as ListBoxItem)?.Focus();
         };
         review.SplitRequested += (_, photoId) => Split(review, session, photoId);
+        review.FinishRequested += (_, _) => OpenFinish(session, fromReview: review);
         ScreenOnTop.Content = review;
         ScreenOnTop.Visibility = Visibility.Visible;
     }
@@ -317,6 +333,52 @@ public partial class MainWindow : Window
         review.StopImages();
         ShowSessions(select: newSession.Id);
         OpenReview(newSession, review.Loupe);
+    }
+
+    /// <summary>The Finish summary on screen, if any.</summary>
+    FinishScreen? finishing;
+
+    /// <summary>Set when the window was asked to close during a copy: it closes once the stopped copy has ended.</summary>
+    bool closeWhenCopyEnds;
+
+    /// <summary>
+    /// F10: shows the Finish summary of a Session over the list (or over its review). Esc comes back to where F10 was
+    /// pressed: the same review if nothing was copied, a review opened afresh if something was (copied Photos change
+    /// what the review allows), or the list, refreshed.
+    /// </summary>
+    void OpenFinish(SessionSummary session, ReviewScreen? fromReview)
+    {
+        Core.Finish.FinishPlan plan;
+        try
+        {
+            plan = library.PlanFinish(session.Id);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or KeyNotFoundException)
+        {
+            MessageBox.Show(this, $"Finish could not work out what to copy: {ex.Message}", "PhotoOrganizer");
+            return;
+        }
+        var screen = new FinishScreen(library, plan, fromReview != null ? "Back to the review" : "Back to the sessions");
+        finishing = screen;
+        screen.CopyEnded += (_, _) => { if (closeWhenCopyEnds) Close(); };
+        screen.Closed += (_, copied) =>
+        {
+            finishing = null;
+            ScreenOnTop.Content = null;
+            ScreenOnTop.Visibility = Visibility.Collapsed;
+            ShowSessions(select: session.Id);
+            if (fromReview == null) return;
+            if (!copied)
+            {
+                ScreenOnTop.Content = fromReview;
+                ScreenOnTop.Visibility = Visibility.Visible;
+                return;
+            }
+            fromReview.StopImages();
+            if (library.ListSessions().FirstOrDefault(s => s.Id == session.Id) is { } again) OpenReview(again, fromReview.Loupe);
+        };
+        ScreenOnTop.Content = screen;
+        ScreenOnTop.Visibility = Visibility.Visible;
     }
 
     void KeyBarEntry(string action, params string[] keys)

@@ -34,5 +34,8 @@ public sealed class FakeDrives : IDrives
     public IReadOnlyList<Drive> List() =>
         declared.Select(d => new Drive(d.Root, d.MemoryCard ? DriveKind.MemoryCard : DriveKind.Data, FreeBytes: null)).ToList();
 
-    public long? FreeBytesAt(string path) => null;
+    /// <summary>What <see cref="FreeBytesAt"/> says for every drive; null (cannot be read) unless a test sets it.</summary>
+    public long? FreeBytes { get; set; }
+
+    public long? FreeBytesAt(string path) => FreeBytes;
 }

@@ -162,7 +162,7 @@ sealed class Scanner(SqliteConnection db, SkipRules skipRules, string? outputFol
         if (photoIsNew) newPhotos.Add(photoId);
         if (outputFolder != null && newPhotos.Contains(photoId) && Folders.Contains(outputFolder, path))
             db.Execute(tx, "UPDATE photos SET first_met_in_output = 1 WHERE id = $id", ("$id", photoId));
-        var copyIsNew = RecordCopy(tx, path, file.Length, modified, photoId, cr3);
+        var copyIsNew = RecordCopy(db, tx, path, file.Length, modified, photoId, cr3);
         return (copyIsNew, photoIsNew);
     }
 
@@ -230,7 +230,8 @@ sealed class Scanner(SqliteConnection db, SkipRules skipRules, string? outputFol
     }
 
     /// <summary>Records or refreshes the Copy at <paramref name="path"/>. True when the path was not known before.</summary>
-    bool RecordCopy(SqliteTransaction tx, string path, long size, string modified, long photoId, Cr3Metadata cr3)
+    /// <remarks>Also how Finish records the files it copies into the Output folder.</remarks>
+    internal static bool RecordCopy(SqliteConnection db, SqliteTransaction tx, string path, long size, string modified, long photoId, Cr3Metadata cr3)
     {
         bool isNew = db.Scalar(tx, "SELECT 1 FROM copies WHERE path = $path", ("$path", path)) == null;
         db.Execute(tx, """

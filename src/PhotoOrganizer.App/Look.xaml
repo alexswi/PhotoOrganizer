@@ -98,6 +98,33 @@
         </Setter>
     </Style>
 
+    <!-- The Finish summary's copy button: green as Kept is; outlined and grey when there is nothing it can do. -->
+    <Style x:Key="CopyButton" TargetType="Button">
+        <Setter Property="Background" Value="{StaticResource Kept}" />
+        <Setter Property="Foreground" Value="{StaticResource KeptInk}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Box" Background="{TemplateBinding Background}" CornerRadius="10"
+                            Padding="{TemplateBinding Padding}" BorderBrush="{StaticResource KeyCapBorder}" BorderThickness="0">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Box" Property="Background" Value="Transparent" />
+                            <Setter TargetName="Box" Property="BorderThickness" Value="1" />
+                            <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- A tick box: 24 square, amber when ticked. Its content (a label) is clickable too. -->
     <Style x:Key="Tick" TargetType="CheckBox">
         <Setter Property="Foreground" Value="{StaticResource Text}" />
