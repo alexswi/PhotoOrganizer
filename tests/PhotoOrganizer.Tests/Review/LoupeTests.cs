@@ -1,5 +1,6 @@
 using PhotoOrganizer.Core;
 using PhotoOrganizer.Core.Cr3;
+using PhotoOrganizer.Core.Display;
 using PhotoOrganizer.Core.Review;
 
 namespace PhotoOrganizer.Tests.Review;
@@ -71,6 +72,113 @@ public class LoupeTests
         loupe.ToggleZoom();
         Assert.Equal(1, loupe.Magnification);
         Assert.Equal(2, changes);
+    }
+
+    [Fact]
+    public void With_the_loupe_pane_the_whole_photo_and_the_100_percent_view_are_both_always_on_screen()
+    {
+        var loupe = new Loupe { Layout = ReviewLayout.LoupePane };
+
+        Assert.True(loupe.ShowsWholePhoto);
+        Assert.True(loupe.ShowsPixels);
+        loupe.ToggleZoom();
+        Assert.True(loupe.ShowsWholePhoto);
+        Assert.True(loupe.ShowsPixels);
+        Assert.Equal(2, loupe.Magnification);
+    }
+
+    [Fact]
+    public void Without_the_loupe_pane_F6_switches_the_photo_between_whole_and_100_percent()
+    {
+        var loupe = new Loupe { Layout = ReviewLayout.NoLoupePane };
+        int changes = 0;
+        loupe.Changed += (_, _) => changes++;
+
+        Assert.True(loupe.ShowsWholePhoto);
+        Assert.False(loupe.ShowsPixels);
+
+        loupe.ToggleZoom();
+        Assert.False(loupe.ShowsWholePhoto);
+        Assert.True(loupe.ShowsPixels);
+        Assert.Equal(1, loupe.Magnification);
+
+        loupe.ToggleZoom();
+        Assert.True(loupe.ShowsWholePhoto);
+        Assert.False(loupe.ShowsPixels);
+        Assert.Equal(2, changes);
+    }
+
+    [Fact]
+    public void Without_the_loupe_pane_100_percent_fills_the_photo_area_around_the_spot()
+    {
+        // The photo area of a 16:9 monitor (2560×1440) beside the strip, above the bottom bar.
+        var loupe = new Loupe { Layout = ReviewLayout.NoLoupePane };
+        loupe.ToggleZoom();
+
+        Assert.Equal(new PhotoRegion(2926, 2048, 2340, 1368), loupe.AreaShown(PhotoWidth, PhotoHeight, 2340, 1368));
+    }
+
+    [Fact]
+    public void Without_the_loupe_pane_the_view_is_at_100_percent_even_if_the_loupe_was_zoomed_to_200()
+    {
+        var loupe = new Loupe { Layout = ReviewLayout.LoupePane };
+        loupe.ToggleZoom();
+
+        loupe.Layout = ReviewLayout.NoLoupePane;
+        loupe.ToggleZoom();
+        Assert.Equal(1, loupe.Magnification);
+
+        // Back on the wide monitor, the loupe is at 200% again.
+        loupe.Layout = ReviewLayout.LoupePane;
+        Assert.Equal(2, loupe.Magnification);
+    }
+
+    [Fact]
+    public void Without_the_loupe_pane_the_spot_and_the_100_percent_view_carry_over_from_frame_to_frame()
+    {
+        var review = Review();
+        review.Loupe.Layout = ReviewLayout.NoLoupePane;
+        review.Loupe.MoveSpotTo(new PhotoPoint(0.25, 0.75));
+        review.Loupe.ToggleZoom();
+
+        review.NextPhoto();
+        review.NextPhoto();
+        review.PreviousPhoto();
+
+        Assert.Equal(new PhotoPoint(0.25, 0.75), review.Loupe.Spot);
+        Assert.True(review.Loupe.ShowsPixels);
+        Assert.False(review.Loupe.ShowsWholePhoto);
+    }
+
+    [Fact]
+    public void After_a_split_without_the_loupe_pane_the_new_review_stays_at_100_percent()
+    {
+        var before = Review();
+        before.Loupe.Layout = ReviewLayout.NoLoupePane;
+        before.Loupe.MoveSpotTo(new PhotoPoint(0.3, 0.6));
+        before.Loupe.ToggleZoom();
+        var after = Review();
+
+        after.Loupe.CarryOver(before.Loupe);
+
+        Assert.Equal(ReviewLayout.NoLoupePane, after.Loupe.Layout);
+        Assert.Equal(new PhotoPoint(0.3, 0.6), after.Loupe.Spot);
+        Assert.True(after.Loupe.ShowsPixels);
+        Assert.False(after.Loupe.ShowsWholePhoto);
+    }
+
+    [Fact]
+    public void Setting_the_layout_the_loupe_already_has_announces_nothing()
+    {
+        var loupe = new Loupe();
+        int changes = 0;
+        loupe.Changed += (_, _) => changes++;
+
+        loupe.Layout = ReviewLayout.LoupePane;
+        loupe.Layout = ReviewLayout.NoLoupePane;
+        loupe.Layout = ReviewLayout.NoLoupePane;
+
+        Assert.Equal(1, changes);
     }
 
     [Fact]

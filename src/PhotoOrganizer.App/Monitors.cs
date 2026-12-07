@@ -28,6 +28,17 @@ static class Monitors
         return GetMonitorInfo(MonitorFromWindow(hwnd, MonitorDefaultToNearest), ref info) ? info.Device : null;
     }
 
+    /// <summary>The monitor the window is on now, in physical pixels, or null if Windows cannot say.</summary>
+    public static MonitorArea? Area(Window window)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero) return null;
+        var info = new MonitorInfoEx { Size = Marshal.SizeOf<MonitorInfoEx>() };
+        if (!GetMonitorInfo(MonitorFromWindow(hwnd, MonitorDefaultToNearest), ref info)) return null;
+        var r = info.Monitor;
+        return new MonitorArea(info.Device, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+    }
+
     static List<MonitorArea> All()
     {
         var list = new List<MonitorArea>();

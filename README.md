@@ -34,8 +34,11 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   F5 keeps the current Photo and rejects the rest of its Sequence (then goes to the next Sequence), F9 undoes the
   last of these, a whole F5 as one step (press again to walk back; the history lasts until the review is left or the Session is split),
   F7/F8 (or Left/Right) jump between Sequences, X splits the Session at the current Photo (the review carries
-  on in the new Session), and Esc goes back to the list. The loupe pane on the right shows part of the Photo at 100%
-  (F6: 200%); click or drag on the whole Photo, or drag in the loupe, to move the spot it shows.
+  on in the new Session), and Esc goes back to the list. On a wide monitor (at least twice as wide as tall, such as
+  21:9) the loupe pane on the right shows part of the Photo at 100% (F6: 200%); click or drag on the whole Photo, or
+  drag in the loupe, to move the spot it shows. On a monitor that isn't wide (16:9) there is no loupe pane: F6
+  switches the Photo between whole and 100% (a click on the whole Photo goes to 100% there), drag to pan, and a
+  navigator in the corner shows where the 100% view is. Both use the same spot.
 - The window opens on the monitor it was last on; the first time, on the widest one.
 
 ## Layout
@@ -63,7 +66,8 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   there too). Each calls `MarkTouched`: a touched Session has `proposed_day` cleared, so the proposal never puts new
   Photos into it again; new Photos of that day get a Session of their own.
 - **The review** is `Core/Review`: `ReviewState` (the Session's Photos, Sequences, current Photo and decisions; every
-  review key is one call on it; its `Loupe` holds the spot looked at closely and the zoom, the same for every Photo).
+  review key is one call on it; its `Loupe` holds the spot looked at closely and the zoom, the same for every Photo,
+  and is told the monitor's `ReviewLayout` (`Core/Display/ReviewLayout.cs`), which decides what F6 does).
   Every decision goes through one private `Apply` path as a `DecisionAction` (the Photo it was made on plus each
   `DecisionChange` with old and new `Decision`), which `IReviewStore` saves, with the next position, before it is
   shown; plain moves save the position. Undo (F9) sends the last action back through the same path with the old
