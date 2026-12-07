@@ -101,6 +101,11 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   `CanBeAnswered` and `HasFilesToRemove` are its two questions. `PhotoLibrary.CleanUp(plan, progress, ct)` carries it
   out: each file is compared byte for byte first (ADR 0002), sent to the `IRecycleBin` with its Sidecars, and its
   `copies` row deleted at once. The screen is `App/Finish/FinishScreen`; after a copy it works the plan out again.
+- **Session state** (the list's "Not started / In review / Finished · clean-up waiting / Finished and cleaned up") is
+  `PhotoLibrary.SessionStates()` (`Core/Sessions/SessionState.cs`, the spec's table in order). It reads the library
+  only, so the list asks it on every refresh: "copied" is a Copy row in the Output folder (as the copied lock), and
+  "Clean-up still has files to remove" is `CleanUpPlanner.HasFilesToRemove`, the plan's own protection rule (a Copy
+  that is not left alone is to remove or out of reach, and both count).
 - **`IRecycleBin`** (`Core/Finish/RecycleBin.cs`) is the one way a file is removed. The real one, `WindowsRecycleBin`,
   lives in the app, which passes it to `PhotoLibrary.Open(dir, drives, recycleBin)`; without one, `CleanUp` throws.
   Tests use `RecordingRecycleBin` through `TempLibrary.RecycleBin`, which records each file and moves it aside inside

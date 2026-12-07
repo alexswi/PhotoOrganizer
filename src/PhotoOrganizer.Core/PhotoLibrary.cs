@@ -401,6 +401,55 @@ public sealed class PhotoLibrary : IDisposable
             : null;
 
     /// <summary>
+    /// How far along each listed Session is (<see cref="SessionState"/>), by Session id, as the Session list shows it.
+    /// Only the Photos offered for review count, as in <see cref="ListSessions"/>. Whether Clean-up still has files to
+    /// remove is asked of the same rule its plan uses (<see cref="CleanUpPlan.HasFilesToRemove"/>): a Copy of a judged
+    /// Photo that Clean-up does not leave alone (memory card, Developed folder, Output folder, outside the Sources) is a
+    /// file to remove, whether it can be found now or not.
+    /// </summary>
+    /// <remarks>
+    /// Reads the library only, never the disk, so the list can ask it on every refresh: "copied" is a Copy in the Output
+    /// folder that the library knows of (<see cref="IsCopiedToOutputFolder"/>, as the copied lock), where the Finish plan
+    /// also looks whether that file is still there.
+    /// </remarks>
+    public IReadOnlyDictionary<long, SessionState> SessionStates()
+    {
+        var output = OutputFolder;
+        var sessions = db.Query(null, $"""
+            SELECT s.id, s.finished_at IS NOT NULL,
+                   SUM(p.state = {(int)Decision.Kept}), SUM(p.state = {(int)Decision.Rejected}), SUM(p.state = {(int)Decision.Undecided})
+            FROM sessions s JOIN photos p ON p.session_id = s.id
+            WHERE p.id NOT IN (SELECT photo_id FROM developed_photos)
+            GROUP BY s.id
+            """,
+            r => (Id: r.GetInt64(0), Finished: r.GetInt64(1) != 0, Counts: new DecisionCounts(r.GetInt32(2), r.GetInt32(3), r.GetInt32(4))));
+
+        // The Copies are read only when some Session may be finished (which needs an Output folder), and all in one
+        // statement: every pass over developed_photos reads every Copy.
+        var judged = output != null && sessions.Any(s => s.Finished && s.Counts.Undecided == 0)
+            ? JudgedCopiesOfFinishedSessions()
+            : Enumerable.Empty<(long PhotoId, Decision Decision, string? Path)>().ToLookup(_ => 0L);
+        var cleanUp = output != null ? new CleanUpPlanner(db, Drives, developed, output) : null;
+        return sessions.ToDictionary(s => s.Id, s => SessionStateRule.Of(s.Counts, s.Finished && output != null,
+            everyKeptPhotoCopied: () => judged[s.Id].Where(c => c.Decision == Decision.Kept).GroupBy(c => c.PhotoId)
+                .All(photo => photo.Any(c => c.Path != null && Folders.Contains(output!, c.Path))),
+            hasFilesToRemove: () => cleanUp!.HasFilesToRemove(judged[s.Id].Where(c => c.Path != null).Select(c => c.Path!))));
+    }
+
+    /// <summary>
+    /// For each finished Session, its Kept and Rejected Photos offered for review, each with every Copy it has (a null
+    /// path for one with none).
+    /// </summary>
+    ILookup<long, (long PhotoId, Decision Decision, string? Path)> JudgedCopiesOfFinishedSessions() => db.Query(null, $"""
+        SELECT p.session_id, p.id, p.state, c.path
+        FROM sessions s JOIN photos p ON p.session_id = s.id LEFT JOIN copies c ON c.photo_id = p.id
+        WHERE s.finished_at IS NOT NULL AND p.state IN ({(int)Decision.Kept}, {(int)Decision.Rejected})
+          AND p.id NOT IN (SELECT photo_id FROM developed_photos)
+        """,
+        r => (Session: r.GetInt64(0), Copy: (PhotoId: r.GetInt64(1), Decision: (Decision)r.GetInt32(2), Path: r.IsDBNull(3) ? null : r.GetString(3))))
+        .ToLookup(c => c.Session, c => c.Copy);
+
+    /// <summary>
     /// Names a Session, as F2 in the Session list does. Spaces around the name are dropped; a name that cannot be part
     /// of a Windows folder name is refused (see <see cref="SessionName.Problem"/>), because it becomes the end of the
     /// Session's output subfolder. A renamed Session is never changed by a later scan: new Photos of its days arrive as

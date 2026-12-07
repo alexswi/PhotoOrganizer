@@ -10,16 +10,17 @@ using PhotoOrganizer.Core.Sessions;
 namespace PhotoOrganizer.App.Sessions;
 
 /// <summary>
-/// One row of the Session list as drawn: dates, name, counts with a bar of Kept / Rejected / Undecided, room for the
-/// state (#16), and a few thumbnails. While the photographer renames it (F2), it holds the name being typed.
+/// One row of the Session list as drawn: dates, name, counts with a bar of Kept / Rejected / Undecided, how far along
+/// the Session is, and a few thumbnails. While the photographer renames it (F2), it holds the name being typed.
 /// </summary>
 sealed class SessionRow : INotifyPropertyChanged
 {
     static readonly CultureInfo Numbers = CultureInfo.GetCultureInfo("en-US");
 
-    public SessionRow(SessionSummary session, IReadOnlyList<ReviewPhoto> thumbnails)
+    public SessionRow(SessionSummary session, SessionState state, IReadOnlyList<ReviewPhoto> thumbnails)
     {
         Session = session;
+        State = state;
         Thumbnails = thumbnails.Select(p => new ThumbnailSlot(p)).ToList();
     }
 
@@ -52,6 +53,19 @@ sealed class SessionRow : INotifyPropertyChanged
     public GridLength KeptWidth => new(Session.Counts.Kept, GridUnitType.Star);
     public GridLength RejectedWidth => new(Session.Counts.Rejected, GridUnitType.Star);
     public GridLength UndecidedWidth => new(Session.Counts.Undecided, GridUnitType.Star);
+
+    /// <summary>How far along the Session is (<see cref="PhotoLibrary.SessionStates"/>); the row's colour for it is set in the list's template.</summary>
+    public SessionState State { get; }
+
+    /// <summary>"Not started", "In review", "Finished · clean-up waiting" or "Finished and cleaned up".</summary>
+    public string StateText => State switch
+    {
+        SessionState.NotStarted => "Not started",
+        SessionState.InReview => "In review",
+        SessionState.CleanUpWaiting => "Finished · clean-up waiting",
+        SessionState.CleanedUp => "Finished and cleaned up",
+        _ => "",
+    };
 
     public IReadOnlyList<ThumbnailSlot> Thumbnails { get; }
 

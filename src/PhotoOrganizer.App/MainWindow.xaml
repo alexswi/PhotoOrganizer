@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:PhotoOrganizer.App"
         xmlns:sessions="clr-namespace:PhotoOrganizer.App.Sessions"
+        xmlns:core="clr-namespace:PhotoOrganizer.Core.Sessions;assembly=PhotoOrganizer.Core"
         Title="PhotoOrganizer"
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="True"
         WindowStartupLocation="Manual"
@@ -173,7 +174,25 @@
                             </Border>
                         </StackPanel>
 
-                        <!-- Grid.Column="2": the Session's state (#16). -->
+                        <!-- How far along the Session is: grey until judged, amber while in review, green once finished. -->
+                        <TextBlock Grid.Column="2" Text="{Binding StateText}" FontSize="14" TextWrapping="NoWrap" VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{StaticResource TextTertiary}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding State}" Value="{x:Static core:SessionState.InReview}">
+                                            <Setter Property="Foreground" Value="{StaticResource Amber}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding State}" Value="{x:Static core:SessionState.CleanUpWaiting}">
+                                            <Setter Property="Foreground" Value="{StaticResource Kept}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding State}" Value="{x:Static core:SessionState.CleanedUp}">
+                                            <Setter Property="Foreground" Value="{StaticResource Kept}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
 
                         <ItemsControl Grid.Column="3" ItemsSource="{Binding Thumbnails}" VerticalAlignment="Center" HorizontalAlignment="Left" Focusable="False">
                             <ItemsControl.ItemsPanel>
