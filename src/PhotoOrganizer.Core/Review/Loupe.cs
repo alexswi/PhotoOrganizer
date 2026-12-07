@@ -1,3 +1,5 @@
+using PhotoOrganizer.Core.Display;
+
 namespace PhotoOrganizer.Core.Review;
 
 /// <summary>A point on a Photo as a fraction of its width (<see cref="X"/>) and height (<see cref="Y"/>), each 0 to 1, from the top-left corner.</summary>
@@ -12,19 +14,44 @@ public readonly record struct PixelSize(int Width, int Height);
 /// <summary>
 /// The spot of the Photo that is looked at closely, and how closely. Part of the review state: it does not belong to
 /// any one Photo, so it stays where it is from frame to frame and the photographer compares the same spot across a
-/// Sequence. Shown by the loupe pane beside the whole Photo on a wide monitor; the 100% view of a narrower monitor
-/// (#8) uses the same spot.
+/// Sequence. On a wide monitor a loupe pane shows it beside the whole Photo; on one that isn't wide, F6 shows the Photo
+/// at 100% in place of the whole Photo, around the same spot (see <see cref="Layout"/>).
 /// </summary>
 /// <remarks>Not thread-safe: the screen calls it from its own thread only.</remarks>
 public sealed class Loupe
 {
+    int paneMagnification = 1;
+    bool photoAt100;
+    ReviewLayout layout = ReviewLayout.LoupePane;
+
     /// <summary>Where the loupe is centred, as a fraction of the Photo. Always inside the Photo.</summary>
     public PhotoPoint Spot { get; private set; } = new(0.5, 0.5);
 
-    /// <summary>Screen pixels per Photo pixel along each side: 1 (100%) or 2 (200%).</summary>
-    public int Magnification { get; private set; } = 1;
+    /// <summary>
+    /// Screen pixels per Photo pixel along each side: 1 (100%) or 2 (200%). Without the loupe pane it is always 1; the
+    /// loupe pane's zoom is kept for when the window is back on a wide monitor.
+    /// </summary>
+    public int Magnification => layout == ReviewLayout.LoupePane ? paneMagnification : 1;
 
-    /// <summary>Raised after every call that changed the spot or the zoom.</summary>
+    /// <summary>The layout of the monitor the review is on, which decides what F6 does. The screen sets it.</summary>
+    public ReviewLayout Layout
+    {
+        get => layout;
+        set
+        {
+            if (value == layout) return;
+            layout = value;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>Whether the whole Photo is on screen: always beside the loupe pane; without it, until F6 switches to 100%.</summary>
+    public bool ShowsWholePhoto => layout == ReviewLayout.LoupePane || !photoAt100;
+
+    /// <summary>Whether part of the Photo is on screen pixel for pixel: always in the loupe pane; without it, after F6.</summary>
+    public bool ShowsPixels => layout == ReviewLayout.LoupePane || photoAt100;
+
+    /// <summary>Raised after every call that changed the spot, the zoom or the layout.</summary>
     public event EventHandler? Changed;
 
     /// <summary>Centres the loupe on <paramref name="spot"/>; a point outside the Photo is brought onto its edge.</summary>
@@ -36,22 +63,28 @@ public sealed class Loupe
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>F6: switches between 100% and 200%. The spot stays.</summary>
+    /// <summary>
+    /// F6. With the loupe pane: switches the loupe between 100% and 200%. Without it: switches the Photo between whole
+    /// and 100%. The spot stays.
+    /// </summary>
     public void ToggleZoom()
     {
-        Magnification = Magnification == 1 ? 2 : 1;
+        if (layout == ReviewLayout.LoupePane) paneMagnification = paneMagnification == 1 ? 2 : 1;
+        else photoAt100 = !photoAt100;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
-    /// Takes the spot and zoom of <paramref name="from"/>: when a new review replaces another (after a split), the
-    /// photographer goes on looking at the same spot.
+    /// Takes the spot, zoom and layout of <paramref name="from"/>: when a new review replaces another (after a split),
+    /// the photographer goes on looking at the same spot, the same way.
     /// </summary>
     public void CarryOver(Loupe from)
     {
-        if (from.Spot == Spot && from.Magnification == Magnification) return;
+        if (from.Spot == Spot && from.paneMagnification == paneMagnification && from.photoAt100 == photoAt100 && from.layout == layout) return;
         Spot = from.Spot;
-        Magnification = from.Magnification;
+        paneMagnification = from.paneMagnification;
+        photoAt100 = from.photoAt100;
+        layout = from.layout;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

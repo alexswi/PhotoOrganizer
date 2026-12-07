@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using PhotoOrganizer.Core.Display;
 using PhotoOrganizer.Core.Review;
 
 namespace PhotoOrganizer.App.Review;
@@ -23,6 +24,9 @@ public partial class ReviewScreen : UserControl
     readonly ReviewState review;
     readonly ReviewImages images;
     readonly PixelView loupeView;
+    // Without the loupe pane, F6 shows the photo at 100% here, in place of the whole photo.
+    readonly PixelView pixelsInPlace;
+    readonly TextBlock zoomKeyAction;
     bool settingSpot;
     readonly List<Tile> tiles = [];
     int stripSequence = -1;
@@ -58,13 +62,15 @@ public partial class ReviewScreen : UserControl
         InitializeComponent();
         loupeView = new PixelView(review.Loupe);
         LoupeArea.Children.Insert(0, loupeView);
+        pixelsInPlace = new PixelView(review.Loupe);
+        PixelsInPlace.Children.Add(pixelsInPlace);
 
         AddKey("Previous", "F1");
         AddKey("Next", "F2");
         ColourCap(AddKey("Keep", "F3"), "Kept", "Kept");
         ColourCap(AddKey("Reject", "F4"), "RejectKeyCapBorder", "RejectedText");
         AddKey("Keep this, reject the rest", "F5");
-        AddKey("Zoom", "F6");
+        zoomKeyAction = (TextBlock)AddKey("Zoom", "F6").Children[^1];
         AddKey("Sequence", "F7", "F8");
         AddKey("Undo", "F9");
         AddKey("Split here", "X");
@@ -77,16 +83,24 @@ public partial class ReviewScreen : UserControl
         Loaded += (_, _) =>
         {
             Keyboard.Focus(this);
+            ChooseLayout();
             Show();
         };
-        Layout.SizeChanged += (_, _) => Show();
+        Layout.SizeChanged += (_, _) =>
+        {
+            ChooseLayout();
+            Show();
+        };
         PhotoArea.SizeChanged += (_, _) => ShowWholePhoto();
-        review.Loupe.Changed += (_, _) => ShowLoupe();
+        review.Loupe.Changed += (_, _) => OnLoupeChanged();
         loupeView.SizeChanged += (_, _) => ShowLoupe();
+        pixelsInPlace.SizeChanged += (_, _) => ShowLoupe();
         MarkerLayer.MouseLeftButtonDown += (_, e) =>
         {
             settingSpot = MarkerLayer.CaptureMouse();
             SetSpotAt(e);
+            // Without the loupe pane, a click on the whole photo shows it at 100% around that spot.
+            if (review.Loupe.Layout == ReviewLayout.NoLoupePane) review.Loupe.ToggleZoom();
         };
         MarkerLayer.MouseMove += (_, e) => { if (settingSpot) SetSpotAt(e); };
         MarkerLayer.MouseLeftButtonUp += (_, _) => MarkerLayer.ReleaseMouseCapture();
@@ -105,6 +119,7 @@ public partial class ReviewScreen : UserControl
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
         base.OnDpiChanged(oldDpi, newDpi);
+        ChooseLayout();
         Show();
     }
 
@@ -170,9 +185,10 @@ public partial class ReviewScreen : UserControl
             : string.Create(CultureInfo.InvariantCulture, $"{sequence.Count} photos in {span.TotalSeconds:0.00} s");
 
         ShowStrip();
+        ShowLayout();
         SizeWholeColumn();
         images.FitEdge = FitEdge();
-        images.Refresh(sharpen: images.FitEdge > PreviewLongEdge, everyPixel: true);
+        images.Refresh(sharpen: images.FitEdge > PreviewLongEdge, everyPixel: review.Loupe.ShowsPixels);
         ShowWholePhoto();
         ShowLoupe();
     }
@@ -196,8 +212,9 @@ public partial class ReviewScreen : UserControl
         return string.IsNullOrWhiteSpace(session.Name) ? date : $"{date} {session.Name}";
     }
 
-    /// <summary>The width the whole photo may take: a share of what is left beside the strip.</summary>
-    double WholeWidthAvailable => Math.Max(0, (Layout.ActualWidth - Layout.ColumnDefinitions[0].ActualWidth) * WholeShare);
+    /// <summary>The width the whole photo may take: a share of what is left beside the strip, or all of it without the loupe pane.</summary>
+    double WholeWidthAvailable => Math.Max(0, (Layout.ActualWidth - Layout.ColumnDefinitions[0].ActualWidth)
+        * (review.Loupe.Layout == ReviewLayout.LoupePane ? WholeShare : 1));
 
     /// <summary>
     /// Gives the whole photo the width it needs at full height, up to its share; the loupe takes the rest. A portrait
@@ -205,6 +222,7 @@ public partial class ReviewScreen : UserControl
     /// </summary>
     void SizeWholeColumn()
     {
+        if (review.Loupe.Layout != ReviewLayout.LoupePane) return;
         var size = Loupe.UprightSize(review.CurrentPhoto);
         double aspect = size is { } s ? (double)s.Width / s.Height : 1.5;
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
@@ -265,17 +283,20 @@ public partial class ReviewScreen : UserControl
         // Until every pixel is decoded, the sharper image or the preview is stretched to 100% in its place.
         // (Not the thumbnail: it is 4:3 with black bands, so it would not line up with the Photo.)
         var bitmap = full ?? images.Get(current, ImageLevel.Fit)?.Bitmap ?? images.Get(current, ImageLevel.Preview)?.Bitmap;
-        loupeView.Show(CurrentSize(bitmap), bitmap, everyPixel: full != null);
+        var view = review.Loupe.Layout == ReviewLayout.LoupePane ? loupeView : pixelsInPlace;
+        view.Show(CurrentSize(bitmap), bitmap, everyPixel: full != null);
         bool exact = review.Loupe.Magnification == 1;
         LoupeZoom.Text = exact ? "100%" : "200%";
         LoupeMeaning.Text = exact ? "one photo pixel per screen pixel" : "each photo pixel on 2 × 2 screen pixels";
         ShowMarker();
+        ShowNavigator();
     }
 
     /// <summary>The marker on the whole photo: the area the loupe shows, which follows the spot and the zoom.</summary>
     void ShowMarker()
     {
-        if (WholePhoto.Source is not BitmapSource shown || CurrentSize(shown) is not { } size || loupeView.Area is not { } area)
+        if (review.Loupe.Layout != ReviewLayout.LoupePane
+            || WholePhoto.Source is not BitmapSource shown || CurrentSize(shown) is not { } size || loupeView.Area is not { } area)
         {
             Marker.Visibility = Visibility.Collapsed;
             return;
