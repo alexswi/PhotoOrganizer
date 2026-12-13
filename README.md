@@ -34,10 +34,16 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   the list follows the selection: totals, the subfolder the Session becomes, where its review stopped, and which
   folders hold its files (none on a monitor that isn't wide). In the review, F1/F2 (or Up/Down) step through the
   Photos, F3 marks the current Photo Kept and F4 Rejected (both move on to the next Photo; a held key decides once),
-  F5 keeps the current Photo and rejects the rest of its Sequence (then goes to the next Sequence), F9 undoes the
+  F5 keeps the current Photo and rejects the rest of its Sequence (then goes to the next Sequence), Del recycles the
+  current Photo (rejects it and at once sends to the real Recycle Bin the files Clean-up would remove, with no prompt
+  unless Windows warns that a file is too large for the Recycle Bin; a note over the photo says what went and what
+  stayed, until another key is pressed; keys pressed while Del is working are dropped; once a file has gone, F9 cannot
+  undo it and F3, F4 and F5 do nothing on that Photo until the review is left or the Session is split, and in every
+  later review while no Copy of it is left; a Del that sent nothing is undone as a reject; Del again on the Photo
+  tries again to send what stayed), F9 undoes the
   last of these, a whole F5 as one step (press again to walk back; the history lasts until the review is left or the Session is split),
   F7/F8 (or Left/Right) jump between Sequences (a Kept Photo Finish has copied shows a "Copied" chip and is locked:
-  F3, F4, F5 and F9 never change it), X splits the Session at the current Photo (the review carries
+  F3, F4, F5, Del and F9 never change it), X splits the Session at the current Photo (the review carries
   on in the new Session), F10 opens the Finish summary of the Session, and Esc goes back to the list. On a wide monitor (at least twice as wide as tall, such as
   21:9) the loupe pane on the right shows part of the Photo at 100% (F6: 200%); click or drag on the whole Photo, or
   drag in the loupe, to move the spot it shows. On a monitor that isn't wide (16:9) there is no loupe pane: F6
@@ -46,8 +52,8 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
 - In the Finish summary Enter copies the Kept Photos exactly as shown (with nothing new to copy it only records that
   Finish was run). Once every Kept Photo is copied, Delete cleans up the Session as shown: its files go to the real
   Recycle Bin. Esc stops a running copy or Clean-up, and otherwise goes back to where F10 was pressed. A smoke test of
-  Finish must use an Output folder and Sources in a temporary folder, and must never press Delete: the app always
-  sends to the real Recycle Bin.
+  Finish must use an Output folder and Sources in a temporary folder, and must never press Delete, here or in the
+  review: the app always sends to the real Recycle Bin.
 - The window opens on the monitor it was last on; the first time, on the widest one.
 
 ## Layout
@@ -83,7 +89,15 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   shown; plain moves save the position. Undo (F9) sends the last action back through the same path with the old
   values, so a rule that leaves some Photos alone holds for undo too: the copied lock (`ReviewState.IsCopied`, a Kept
   Photo with a Copy in the Output folder, from `PhotoLibrary.IsCopiedToOutputFolder`; `MarkCopied` tells an open
-  review) is that filter, and a decision key on a copied Photo does nothing at all. `OpenReview` hands it a store that writes `photos.state` and
+  review) is that filter, and a decision key on a copied Photo does nothing at all. Recycle (Del, `ReviewState.Recycle`)
+  first has the library recycle the Photo (`PhotoLibrary.RecyclePhoto`, which `OpenReview` passes in; ADR 0003: one
+  Rejected Photo through Clean-up's own `CleanUpPlanner.PlanPhoto` and `CleanUpRemover`, without waiting for Finish),
+  which refuses a locked or Developed Photo before changing anything (`RecycleRefusedException`), saves the Rejected
+  mark and reports what went even if something stops it part way (`RecycleResult.Failure`); then the review saves
+  the mark through the same path. Once a file has gone, `IsRecycled` locks the Photo for that review (no decision key
+  changes it, and the mark is no action to undo; when nothing went, it goes on the undo history as a reject), and
+  `HasNoFileLeft` (a Rejected Photo with no Copy, from `OpenReview`) keeps it locked in later reviews.
+  `Core/Display/RecycleNote` words the note over the photo. `OpenReview` hands it a store that writes `photos.state` and
   `sessions.review_photo_id` (a Photo id, so the review reopens where it was left), `ImagePlan` (which images to load
   ahead and which to drop) and `PhotoImages` (reads an embedded JPEG from whichever Copy can be read, or says why none
   can). The screen is `App/Review/ReviewScreen`, shown over the list by `MainWindow`; `App/Review/ReviewImages`
@@ -107,7 +121,8 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   "Clean-up still has files to remove" is `CleanUpPlanner.HasFilesToRemove`, the plan's own protection rule (a Copy
   that is not left alone is to remove or out of reach, and both count).
 - **`IRecycleBin`** (`Core/Finish/RecycleBin.cs`) is the one way a file is removed. The real one, `WindowsRecycleBin`,
-  lives in the app, which passes it to `PhotoLibrary.Open(dir, drives, recycleBin)`; without one, `CleanUp` throws.
+  lives in the app, which passes it to `PhotoLibrary.Open(dir, drives, recycleBin)`; without one, `CleanUp` and
+  `RecyclePhoto` throw.
   Tests use `RecordingRecycleBin` through `TempLibrary.RecycleBin`, which records each file and moves it aside inside
   the test's temporary tree.
 - **CR3 reading** is `Core/Cr3/Cr3Reader`.

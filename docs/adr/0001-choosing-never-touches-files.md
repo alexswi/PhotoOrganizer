@@ -1,5 +1,7 @@
 # Choosing never touches files
 
+**Status:** superseded by ADR 0003 (files leave the Sources only through the Recycle Bin), which added Recycle, the Del key in the review.
+
 Photographers review bursts at speed and will press the wrong key, so keeping or rejecting a **Photo** only records a mark. **Kept** **Photos** are copied, not moved, to the **Output folder** when a **Session** is finished, and files are removed from **Sources** only by the separate, explicit **Clean-up** step, which sends them to the Recycle Bin after confirming a **Kept** **Photo**'s **Copy** in the **Output folder** is byte-for-byte identical.
 
 ## Considered Options

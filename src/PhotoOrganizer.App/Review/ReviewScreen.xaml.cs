@@ -28,6 +28,10 @@ public partial class ReviewScreen : UserControl
     readonly PixelView pixelsInPlace;
     readonly TextBlock zoomKeyAction;
     bool settingSpot;
+    // When the last Del finished (Environment.TickCount): keys pressed while it was working are dropped, null before any.
+    int? delFinishedAt;
+    // Longer than any Del takes (milliseconds): a key stamped earlier than this before it finished is not one it held up.
+    const int QueuedKeyWindow = 120_000;
     readonly List<Tile> tiles = [];
     int stripSequence = -1;
 
@@ -70,6 +74,7 @@ public partial class ReviewScreen : UserControl
         ColourCap(AddKey("Keep", "F3"), "Kept", "Kept");
         ColourCap(AddKey("Reject", "F4"), "RejectKeyCapBorder", "RejectedText");
         AddKey("Keep this, reject the rest", "F5");
+        ColourCap(AddKey("Recycle", "Del"), "RejectKeyCapBorder", "RejectedText");
         zoomKeyAction = (TextBlock)AddKey("Zoom", "F6").Children[^1];
         AddKey("Sequence", "F7", "F8");
         AddKey("Undo", "F9");
@@ -128,6 +133,14 @@ public partial class ReviewScreen : UserControl
 
     void OnKey(object sender, KeyEventArgs e)
     {
+        // A key pressed while Del was working (it reads and recycles on this thread) waited in the queue: dropped, so a
+        // second Del does not recycle the next Photo before it was ever seen. Timestamp and TickCount are both the
+        // milliseconds since Windows started; the bound keeps the guard from ever swallowing keys if they were not.
+        if (delFinishedAt is { } finished && unchecked(e.Timestamp - finished) is < 0 and > -QueuedKeyWindow)
+        {
+            e.Handled = true;
+            return;
+        }
         // F10 arrives as Key.System; handled here so Windows does not enter menu mode. Other Alt combinations (Alt+F4)
         // are left to Windows.
         if (e.Key == Key.System && e.SystemKey == Key.F10 && Keyboard.Modifiers == ModifierKeys.None)
@@ -137,8 +150,13 @@ public partial class ReviewScreen : UserControl
             return;
         }
         if (e.Key == Key.System) return;
+        // The note stays through a held Del's repeats and a modifier pressed alone: only another key hides it.
+        if (!e.IsRepeat && e.Key is not (Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl or Key.LWin or Key.RWin))
+            RecycleNote.Visibility = Visibility.Collapsed;
         switch (e.Key)
         {
+            // Held, Del acts once: auto-repeat would send a run of Photos to the Recycle Bin unseen.
+            case Key.Delete when Keyboard.Modifiers == ModifierKeys.None: if (!e.IsRepeat) Recycle(); break;
             case Key.F1 or Key.Up: review.PreviousPhoto(); break;
             case Key.F2 or Key.Down: review.NextPhoto(); break;
             // A held F3/F4 decides once: auto-repeat would mark a run of Photos the photographer never looked at.
@@ -159,6 +177,26 @@ public partial class ReviewScreen : UserControl
         }
         // Every other key is swallowed too, so Tab or an arrow never moves the Session list underneath.
         e.Handled = true;
+    }
+
+    /// <summary>
+    /// Del: the Photo is Rejected and its files that Clean-up would remove go to the Recycle Bin at once (ADR 0003). The
+    /// note over the photo says what went, and what stayed and why (<see cref="Core.Display.RecycleNote"/>), until
+    /// another key is pressed.
+    /// </summary>
+    void Recycle()
+    {
+        string name = review.CurrentPhoto.FileName ?? "This photo";
+        try
+        {
+            if (review.Recycle() is not { } result) return;
+            RecycleNoteText.Text = Core.Display.RecycleNote.Of(name, result);
+            RecycleNote.Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            delFinishedAt = Environment.TickCount;
+        }
     }
 
     /// <summary>Redraws everything that depends on the current Photo and asks for the images it needs.</summary>
@@ -203,6 +241,11 @@ public partial class ReviewScreen : UserControl
         {
             _ when copied => ("Kept · copied to the output folder, locked", (Brush)FindResource("KeptInk"), (Brush)FindResource("Kept"), FontWeights.SemiBold),
             Decision.Kept => ("Kept", (Brush)FindResource("Kept"), (Brush)FindResource("KeptInk"), FontWeights.SemiBold),
+            Decision.Rejected when review.IsRecycled(review.Current) =>
+                (review.CurrentPhoto.Copies.Count > 0 ? "Rejected · partly sent to the Recycle Bin" : "Rejected · sent to the Recycle Bin",
+                    (Brush)FindResource("RejectedFill"), Brushes.White, FontWeights.SemiBold),
+            Decision.Rejected when review.HasNoFileLeft(review.Current) =>
+                ("Rejected · no file left", (Brush)FindResource("RejectedFill"), Brushes.White, FontWeights.SemiBold),
             Decision.Rejected => ("Rejected", (Brush)FindResource("RejectedFill"), Brushes.White, FontWeights.SemiBold),
             _ => ("Undecided", (Brush)FindResource("MarkBackdrop"), (Brush)FindResource("TextSecondary"), FontWeights.Medium),
         };
@@ -460,7 +503,7 @@ public partial class ReviewScreen : UserControl
     StackPanel AddKey(string action, params string[] keys)
     {
         var entry = Shown.KeyEntry(this, action, keys);
-        entry.Margin = new Thickness(16, 0, 0, 0);
+        entry.Margin = new Thickness(16, 3, 0, 3);   // the top and bottom space part the rows when the bar wraps
         entry.VerticalAlignment = VerticalAlignment.Center;
         KeyBar.Children.Add(entry);
         return entry;

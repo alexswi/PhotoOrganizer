@@ -663,4 +663,131 @@ public class ReviewStateTests
 
         Assert.Equal(new[] { U, K, U, U, U, U, U, U }, AllDecisions(review));
     }
+
+    // Recycle (Del). Through the library it also sends files to the Recycle Bin: see Library/RecycleTests.
+
+    [Fact]
+    public void Recycle_marks_the_photo_rejected_and_moves_on_as_reject_does()
+    {
+        var review = Review(start: 0);
+        var changes = CountChanges(review);
+
+        Assert.Null(review.Recycle());   // no store, so no file to send anywhere
+
+        Assert.Equal(new[] { R, U, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(1, review.Current);
+        Assert.Equal(1, changes());
+        Assert.False(review.IsRecycled(0));
+    }
+
+    [Fact]
+    public void Recycle_does_nothing_on_a_copied_photo()
+    {
+        var review = ReviewWithACopiedPhoto(start: 1);
+        var changes = CountChanges(review);
+
+        Assert.Null(review.Recycle());
+
+        Assert.Equal(1, review.Current);
+        Assert.Equal(new[] { U, K, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(0, changes());
+    }
+
+    [Fact]
+    public void A_recycle_that_sent_no_file_is_undone_as_a_reject()
+    {
+        var review = Review(start: 0);
+        review.Keep();
+        review.Recycle();   // no store, so no file went
+
+        review.Undo();
+
+        Assert.Equal(new[] { K, U, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(1, review.Current);
+    }
+
+    static ReviewState ReviewThatRecycles(Func<long, RecycleResult> recycle, int start = 0) =>
+        new(new SessionSummary(1, null, default, default, 0), ThreeSequences, start, recycle: recycle);
+
+    static RecycleResult Sent(long photoId) => new(photoId, [$"disk/{photoId}.CR3"], 0, 1000, [], [], []);
+
+    [Fact]
+    public void A_recycle_that_sent_a_file_cannot_be_undone_and_locks_the_photo()
+    {
+        var review = ReviewThatRecycles(Sent);
+        review.Keep();
+        review.GoTo(0);
+
+        Assert.Single(review.Recycle()!.Recycled);
+        review.Undo();   // the earlier Keep: dropped, the Photo is locked
+
+        Assert.Equal(new[] { R, U, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.True(review.IsRecycled(0));
+        Assert.True(review.IsLocked(0));
+        review.GoTo(0);
+        review.Keep();
+        review.KeepThisRejectRest();
+        Assert.Equal(new[] { R, U, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(0, review.Current);   // a decision key does nothing on a locked Photo, not even move on
+    }
+
+    [Fact]
+    public void A_recycle_the_library_refuses_changes_nothing()
+    {
+        var review = ReviewThatRecycles(_ => throw new RecycleRefusedException("A Developed Photo is not reviewed."));
+        var changes = CountChanges(review);
+
+        Assert.Null(review.Recycle());
+
+        Assert.Equal(new[] { U, U, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal((0, 0), (review.Current, changes()));
+    }
+
+    [Fact]
+    public void A_recycle_that_failed_before_any_file_went_is_a_reject_that_says_why()
+    {
+        var review = ReviewThatRecycles(_ => throw new IOException("The disk is not ready."));
+
+        var result = review.Recycle()!;
+
+        Assert.Empty(result.Recycled);
+        Assert.Equal("The disk is not ready.", result.Failure);
+        Assert.Equal((R, 1), (review.DecisionOf(0), review.Current));
+        Assert.False(review.IsLocked(0));
+        review.Undo();
+        Assert.Equal(U, review.DecisionOf(0));
+    }
+
+    [Fact]
+    public void A_recycle_on_a_recycled_photo_tries_again()
+    {
+        int calls = 0;
+        var review = ReviewThatRecycles(id => { calls++; return Sent(id); });
+        review.Recycle();
+        review.GoTo(0);
+
+        review.Recycle();
+
+        Assert.Equal(2, calls);
+        Assert.Equal(1, review.Current);
+    }
+
+    [Fact]
+    public void A_photo_rejected_with_no_file_left_is_locked_from_the_start()
+    {
+        var review = new ReviewState(new SessionSummary(1, null, default, default, 0), ThreeSequences, start: 0,
+            decisions: new Dictionary<long, Decision> { [1] = Decision.Rejected }, noFileLeft: new HashSet<long> { 1 });
+        var changes = CountChanges(review);
+
+        review.Keep();
+        review.Reject();
+        review.KeepThisRejectRest();
+
+        Assert.True(review.HasNoFileLeft(0));
+        Assert.Equal(new[] { R, U, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal((0, 0), (review.Current, changes()));
+        review.GoTo(1);
+        review.KeepThisRejectRest();   // from another Photo of the Sequence: the locked one keeps its mark
+        Assert.Equal(new[] { R, K, R, U, U, U, U, U }, AllDecisions(review));
+    }
 }

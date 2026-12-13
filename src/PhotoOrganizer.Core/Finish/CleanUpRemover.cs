@@ -5,9 +5,9 @@ using PhotoOrganizer.Core.Storage;
 namespace PhotoOrganizer.Core.Finish;
 
 /// <summary>
-/// Carries out the Clean-up part of a <see cref="FinishPlan"/> exactly as planned. The only place in the app that
-/// removes files (ADR 0001): each goes to the Recycle Bin, with its Sidecars, and the library forgets it as a Copy at
-/// once, so an interrupted Clean-up leaves the library true to the disk.
+/// Carries out the Clean-up part of a <see cref="FinishPlan"/> exactly as planned, and Recycle of one Rejected Photo
+/// by the same rules. The only place in the app that removes files (ADR 0003): each goes to the Recycle Bin, with its
+/// Sidecars, and the library forgets it as a Copy at once, so an interrupted Clean-up leaves the library true to the disk.
 /// </summary>
 /// <remarks>
 /// Nothing is removed on a fingerprint match alone (ADR 0002). Just before removing them, every file of a Photo is
@@ -32,56 +32,97 @@ sealed class CleanUpRemover(SqliteConnection db, IRecycleBin recycleBin, CleanUp
     {
         if (plan.CleanUp.WaitsForCopy)
             throw new InvalidOperationException("Clean-up waits until Finish has copied every Kept Photo of the Session.");
-        var notRemoved = new List<CopyNotRemoved>();
-        int filesTotal = plan.CleanUp.Files.Count, filesDone = 0, removed = 0, sidecarsRemoved = 0;
-        long bytesFreed = 0;
-        foreach (var photo in plan.CleanUp.Photos)
+        var tally = new Tally(plan.CleanUp.Files.Count);
+        foreach (var photo in plan.CleanUp.Photos) Remove(photo, tally, progress, cancellationToken);
+        progress?.Report(new CleanUpProgress(tally.FilesDone, tally.FilesTotal, ""));
+        return tally.Result;
+    }
+
+    /// <summary>
+    /// Recycle (Del in the review): removes one Rejected Photo's files exactly as Clean-up would, without waiting for
+    /// Finish, which a Rejected Photo does not need. <paramref name="leftAlone"/> and <paramref name="outOfReach"/> are
+    /// the planner's, carried into the result.
+    /// </summary>
+    /// <remarks>
+    /// Once a file has gone it does not throw: whatever stops it then, the result still lists every file that went, with
+    /// <see cref="RecycleResult.Failure"/> saying what stopped it, so the review never takes a Photo whose file is in the
+    /// Recycle Bin for one it can still undo. An exception before any file went comes out as it is: nothing went.
+    /// </remarks>
+    public RecycleResult Recycle(PhotoToCleanUp photo, IReadOnlyList<CopyLeftAlone> leftAlone, IReadOnlyList<CopyOutOfReach> outOfReach)
+    {
+        if (photo.Decision != Decision.Rejected) throw new InvalidOperationException("Only a Rejected Photo is recycled.");
+        var tally = new Tally(photo.Files.Count);
+        string? failure = null;
+        try
+        {
+            Remove(photo, tally, progress: null, CancellationToken.None);
+        }
+        catch (Exception e) when (tally.Removed.Count > 0)
+        {
+            failure = e.Message;
+        }
+        return new RecycleResult(photo.PhotoId, tally.Removed, tally.SidecarsRemoved, tally.BytesFreed, leftAlone, outOfReach,
+            tally.NotRemoved, failure);
+    }
+
+    /// <summary>What a run has done so far.</summary>
+    sealed class Tally(int filesTotal)
+    {
+        public int FilesTotal { get; } = filesTotal;
+        public int FilesDone, SidecarsRemoved;
+        public long BytesFreed;
+        public List<string> Removed { get; } = [];
+        public List<CopyNotRemoved> NotRemoved { get; } = [];
+        public CleanUpResult Result => new(Removed.Count, SidecarsRemoved, BytesFreed, NotRemoved);
+    }
+
+    /// <summary>Compares the files of one Photo, then sends to the Recycle Bin those that may go, each with its Sidecars.</summary>
+    void Remove(PhotoToCleanUp photo, Tally tally, IProgress<CleanUpProgress>? progress, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        progress?.Report(new CleanUpProgress(tally.FilesDone, tally.FilesTotal, Path.GetFileName(photo.Files[0].Path)));
+        var staying = Compare(photo, cancellationToken);
+        foreach (var file in photo.Files)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            progress?.Report(new CleanUpProgress(filesDone, filesTotal, Path.GetFileName(photo.Files[0].Path)));
-            var staying = Compare(photo, cancellationToken);
-            foreach (var file in photo.Files)
+            progress?.Report(new CleanUpProgress(tally.FilesDone, tally.FilesTotal, Path.GetFileName(file.Path)));
+            tally.FilesDone++;
+            if (staying.WhyStays(file.Path) is { } reason)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                progress?.Report(new CleanUpProgress(filesDone, filesTotal, Path.GetFileName(file.Path)));
-                filesDone++;
-                if (staying.WhyStays(file.Path) is { } reason)
-                {
-                    notRemoved.Add(new CopyNotRemoved(photo.PhotoId, file.Path, reason));
-                    continue;
-                }
-                long bytes = new FileInfo(file.Path).Length;
+                tally.NotRemoved.Add(new CopyNotRemoved(photo.PhotoId, file.Path, reason));
+                continue;
+            }
+            long bytes;
+            try
+            {
+                bytes = new FileInfo(file.Path).Length;   // in here: the file may have gone since it was compared
+                recycleBin.Send(file.Path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                tally.NotRemoved.Add(new CopyNotRemoved(photo.PhotoId, file.Path, $"It could not be sent to the Recycle Bin: {e.Message}"));
+                continue;
+            }
+            // Counted as soon as it is in the Recycle Bin, before anything else can fail, so the tally never misses it.
+            tally.Removed.Add(file.Path);
+            tally.BytesFreed += bytes;
+            db.Execute(null, "DELETE FROM copies WHERE path = $path", ("$path", file.Path));
+            // Then its Sidecars: a Sidecar that cannot go stays beside nothing, which loses nothing.
+            foreach (var sidecar in file.Sidecars.Where(File.Exists))
+            {
                 try
                 {
-                    recycleBin.Send(file.Path);
+                    long sidecarBytes = new FileInfo(sidecar).Length;
+                    recycleBin.Send(sidecar);
+                    tally.SidecarsRemoved++;
+                    tally.BytesFreed += sidecarBytes;
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
-                    notRemoved.Add(new CopyNotRemoved(photo.PhotoId, file.Path, $"It could not be sent to the Recycle Bin: {e.Message}"));
-                    continue;
-                }
-                db.Execute(null, "DELETE FROM copies WHERE path = $path", ("$path", file.Path));
-                removed++;
-                bytesFreed += bytes;
-                // Then its Sidecars: a Sidecar that cannot go stays beside nothing, which loses nothing.
-                foreach (var sidecar in file.Sidecars.Where(File.Exists))
-                {
-                    long sidecarBytes = new FileInfo(sidecar).Length;
-                    try
-                    {
-                        recycleBin.Send(sidecar);
-                        sidecarsRemoved++;
-                        bytesFreed += sidecarBytes;
-                    }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                    {
-                        notRemoved.Add(new CopyNotRemoved(photo.PhotoId, sidecar, $"This Sidecar could not be sent to the Recycle Bin: {e.Message}"));
-                    }
+                    tally.NotRemoved.Add(new CopyNotRemoved(photo.PhotoId, sidecar, $"This Sidecar could not be sent to the Recycle Bin: {e.Message}"));
                 }
             }
         }
-        progress?.Report(new CleanUpProgress(filesDone, filesTotal, ""));
-        return new CleanUpResult(removed, sidecarsRemoved, bytesFreed, notRemoved);
     }
 
     /// <summary>The files of a Photo that Clean-up leaves where they are, each with why; the others may be removed.</summary>
@@ -105,7 +146,7 @@ sealed class CleanUpRemover(SqliteConnection db, IRecycleBin recycleBin, CleanUp
         foreach (var file in photo.Files)
         {
             var reason =
-                protection.WhyLeftAlone(file.Path) is { } kept ? $"Clean-up never removes a file here ({kept})."
+                protection.WhyLeftAlone(file.Path) is { } kept ? $"Clean-up and Recycle never remove a file here ({kept})."
                 : !File.Exists(file.Path) ? "It is no longer there."
                 : !StillThePhoto(file.Path, size, fingerprint) ? "It has changed since it was scanned."
                 : null;

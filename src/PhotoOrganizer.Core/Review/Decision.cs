@@ -1,7 +1,8 @@
 namespace PhotoOrganizer.Core.Review;
 
 /// <summary>
-/// The photographer's decision on a Photo. It belongs to the Photo, not to a Copy, and touches no file (ADR 0001).
+/// The photographer's decision on a Photo. It belongs to the Photo, not to a Copy, and touches no file (ADR 0003); only
+/// Recycle (Del), which also rejects, removes files at once.
 /// The numbers are what the library stores.
 /// </summary>
 public enum Decision

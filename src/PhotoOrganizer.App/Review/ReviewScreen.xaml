@@ -10,7 +10,8 @@
     <Grid x:Name="Layout">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
-            <RowDefinition Height="64" />
+            <!-- At least 64; taller when the key bar needs a second row (as on a 16:9 monitor) -->
+            <RowDefinition Height="Auto" MinHeight="64" />
             <RowDefinition Height="8" />
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
@@ -71,6 +72,11 @@
                     <TextBlock x:Name="ZoomChipText" FontFamily="{StaticResource Mono}" FontSize="14" Foreground="{StaticResource Amber}" />
                 </Border>
             </StackPanel>
+            <!-- What the last Del did, until another key is pressed: bottom centre, clear of the decision badge and the navigator -->
+            <Border x:Name="RecycleNote" Visibility="Collapsed" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                    Margin="24" Padding="14,8" CornerRadius="6" Background="{StaticResource MarkBackdrop}" MaxWidth="640">
+                <TextBlock x:Name="RecycleNoteText" FontSize="14" TextWrapping="Wrap" Foreground="{StaticResource Text}" />
+            </Border>
         </Grid>
 
         <!-- Loupe: part of the photo at 100% (or 200%), centred on the spot -->
@@ -87,17 +93,22 @@
         </Border>
 
         <!-- Bottom bar -->
-        <Border Grid.Row="1" Grid.ColumnSpan="3" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="20,0">
-            <DockPanel VerticalAlignment="Center" LastChildFill="False">
-                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+        <Border Grid.Row="1" Grid.ColumnSpan="3" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="20,6">
+            <Grid VerticalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock x:Name="SessionTitle" FontSize="15" FontWeight="SemiBold" Margin="0,0,20,0" VerticalAlignment="Center" />
                     <TextBlock x:Name="Position" Foreground="{StaticResource TextSecondary}" Margin="0,0,20,0" VerticalAlignment="Center" />
                     <TextBlock x:Name="FileName" FontFamily="{StaticResource Mono}" FontSize="13" Foreground="{StaticResource TextSecondary}" Margin="0,0,20,0" VerticalAlignment="Center" />
                     <TextBlock x:Name="CaptureTime" FontFamily="{StaticResource Mono}" FontSize="13" Foreground="{StaticResource TextTertiary}" Margin="0,0,20,0" VerticalAlignment="Center" />
                     <TextBlock x:Name="Counts" Foreground="{StaticResource TextTertiary}" VerticalAlignment="Center" />
                 </StackPanel>
-                <StackPanel x:Name="KeyBar" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
-            </DockPanel>
+                <!-- Wraps onto a second row when the keys do not fit beside the Photo's details -->
+                <WrapPanel x:Name="KeyBar" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" />
+            </Grid>
         </Border>
 
         <!-- Progress line: the whole Session, Kept green, Rejected red, Undecided grey, current position white -->

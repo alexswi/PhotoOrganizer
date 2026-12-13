@@ -18,6 +18,12 @@ public sealed class RecordingRecycleBin(string testRoot) : IRecycleBin
     /// <summary>When set, sending a file whose path ends with this text fails, as a locked file would.</summary>
     public string? FailOn { get; set; }
 
+    /// <summary>
+    /// When set, sending a file whose path ends with this text fails with an error other than a file error, as a fault
+    /// in the shell would, which stops the run (unlike <see cref="FailOn"/>, which leaves only that file).
+    /// </summary>
+    public string? StopOn { get; set; }
+
     public void Send(string path)
     {
         var full = Path.GetFullPath(path);
@@ -25,6 +31,8 @@ public sealed class RecordingRecycleBin(string testRoot) : IRecycleBin
             throw new InvalidOperationException($"A test sent a file outside its temporary folder to the Recycle Bin: {full}");
         if (FailOn != null && full.EndsWith(FailOn, StringComparison.OrdinalIgnoreCase))
             throw new IOException($"{full} is in use.");
+        if (StopOn != null && full.EndsWith(StopOn, StringComparison.OrdinalIgnoreCase))
+            throw new NotSupportedException("The shell stopped.");
         Directory.CreateDirectory(bin);
         File.Move(full, Path.Combine(bin, $"{sent.Count:0000}-{Path.GetFileName(full)}"));
         sent.Add(full);
