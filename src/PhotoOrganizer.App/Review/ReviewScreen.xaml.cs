@@ -70,6 +70,7 @@ public partial class ReviewScreen : UserControl
         ColourCap(AddKey("Keep", "F3"), "Kept", "Kept");
         ColourCap(AddKey("Reject", "F4"), "RejectKeyCapBorder", "RejectedText");
         AddKey("Keep this, reject the rest", "F5");
+        ColourCap(AddKey("Recycle", "Del"), "RejectKeyCapBorder", "RejectedText");
         zoomKeyAction = (TextBlock)AddKey("Zoom", "F6").Children[^1];
         AddKey("Sequence", "F7", "F8");
         AddKey("Undo", "F9");
@@ -137,8 +138,11 @@ public partial class ReviewScreen : UserControl
             return;
         }
         if (e.Key == Key.System) return;
+        RecycleNote.Visibility = Visibility.Collapsed;
         switch (e.Key)
         {
+            // Held, Del acts once: auto-repeat would send a run of Photos to the Recycle Bin unseen.
+            case Key.Delete when Keyboard.Modifiers == ModifierKeys.None: if (!e.IsRepeat) Recycle(); break;
             case Key.F1 or Key.Up: review.PreviousPhoto(); break;
             case Key.F2 or Key.Down: review.NextPhoto(); break;
             // A held F3/F4 decides once: auto-repeat would mark a run of Photos the photographer never looked at.
@@ -160,6 +164,54 @@ public partial class ReviewScreen : UserControl
         // Every other key is swallowed too, so Tab or an arrow never moves the Session list underneath.
         e.Handled = true;
     }
+
+    /// <summary>
+    /// Del: the Photo is Rejected and its files that Clean-up would remove go to the Recycle Bin at once (ADR 0003). The
+    /// note over the photo says what went, and what stayed and why, until the next key.
+    /// </summary>
+    void Recycle()
+    {
+        string name = review.CurrentPhoto.FileName ?? "This photo";
+        string note;
+        try
+        {
+            if (review.Recycle() is not { } result) return;
+            note = RecycleNoteOf(name, result);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            note = $"{name} is rejected, but nothing was sent to the Recycle Bin: {ex.Message}";
+        }
+        RecycleNoteText.Text = note;
+        RecycleNote.Visibility = Visibility.Visible;
+    }
+
+    static string RecycleNoteOf(string name, RecycleResult result)
+    {
+        var went = result.Recycled.Count switch
+        {
+            0 => $"{name} is rejected; nothing was sent to the Recycle Bin.",
+            1 when result.SidecarsRecycled == 0 => $"{name} was sent to the Recycle Bin.",
+            int n => $"{name}: {Files(n)}{(result.SidecarsRecycled > 0 ? $" and {Sidecars(result.SidecarsRecycled)}" : "")} sent to the Recycle Bin.",
+        };
+        var stayed = result.LeftAlone.Select(c => $"{c.Path} stays ({WhyLeftAlone(c.Reason)}).")
+            .Concat(result.OutOfReach.Select(c => $"{c.Path} cannot be found now; Clean-up will take it later."))
+            .Concat(result.NotRemoved.Select(c => $"{c.Path} stays: {c.Reason}"))
+            .ToList();
+        return stayed.Count == 0 ? went : $"{went}\n{string.Join("\n", stayed.Take(3))}{(stayed.Count > 3 ? $"\n…and {stayed.Count - 3:N0} more." : "")}";
+
+        static string Files(int n) => n == 1 ? "1 file" : string.Create(CultureInfo.InvariantCulture, $"{n:N0} files");
+        static string Sidecars(int n) => n == 1 ? "1 Sidecar" : string.Create(CultureInfo.InvariantCulture, $"{n:N0} Sidecars");
+    }
+
+    static string WhyLeftAlone(Core.Finish.LeftAloneReason reason) => reason switch
+    {
+        Core.Finish.LeftAloneReason.MemoryCard => "on a memory card",
+        Core.Finish.LeftAloneReason.DevelopedFolder => "in a Developed folder",
+        Core.Finish.LeftAloneReason.OutputFolder => "in the output folder",
+        Core.Finish.LeftAloneReason.DevelopedPhoto => "a Developed photo",
+        _ => "outside the Sources",
+    };
 
     /// <summary>Redraws everything that depends on the current Photo and asks for the images it needs.</summary>
     void Show()
@@ -203,6 +255,8 @@ public partial class ReviewScreen : UserControl
         {
             _ when copied => ("Kept · copied to the output folder, locked", (Brush)FindResource("KeptInk"), (Brush)FindResource("Kept"), FontWeights.SemiBold),
             Decision.Kept => ("Kept", (Brush)FindResource("Kept"), (Brush)FindResource("KeptInk"), FontWeights.SemiBold),
+            Decision.Rejected when review.IsRecycled(review.Current) =>
+                ("Rejected · sent to the Recycle Bin", (Brush)FindResource("RejectedFill"), Brushes.White, FontWeights.SemiBold),
             Decision.Rejected => ("Rejected", (Brush)FindResource("RejectedFill"), Brushes.White, FontWeights.SemiBold),
             _ => ("Undecided", (Brush)FindResource("MarkBackdrop"), (Brush)FindResource("TextSecondary"), FontWeights.Medium),
         };
@@ -460,7 +514,7 @@ public partial class ReviewScreen : UserControl
     StackPanel AddKey(string action, params string[] keys)
     {
         var entry = Shown.KeyEntry(this, action, keys);
-        entry.Margin = new Thickness(16, 0, 0, 0);
+        entry.Margin = new Thickness(16, 3, 0, 3);   // the top and bottom space part the rows when the bar wraps
         entry.VerticalAlignment = VerticalAlignment.Center;
         KeyBar.Children.Add(entry);
         return entry;

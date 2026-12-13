@@ -4,8 +4,10 @@ using PhotoOrganizer.Core.Review;
 namespace PhotoOrganizer.Core.Storage;
 
 /// <summary>Saves what happens in the review of one Session into the library, as it happens.</summary>
-sealed class LibraryReviewStore(SqliteConnection db, long sessionId) : IReviewStore
+sealed class LibraryReviewStore(SqliteConnection db, long sessionId, Func<long, RecycleResult> recycle) : IReviewStore
 {
+    public RecycleResult Recycle(long photoId) => recycle(photoId);
+
     public void SaveDecisions(DecisionAction action, long position)
     {
         using var tx = db.BeginTransaction();

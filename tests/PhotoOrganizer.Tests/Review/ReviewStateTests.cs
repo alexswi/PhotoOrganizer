@@ -663,4 +663,46 @@ public class ReviewStateTests
 
         Assert.Equal(new[] { U, K, U, U, U, U, U, U }, AllDecisions(review));
     }
+
+    // Recycle (Del). Through the library it also sends files to the Recycle Bin: see Library/RecycleTests.
+
+    [Fact]
+    public void Recycle_marks_the_photo_rejected_and_moves_on_as_reject_does()
+    {
+        var review = Review(start: 0);
+        var changes = CountChanges(review);
+
+        Assert.Null(review.Recycle());   // no store, so no file to send anywhere
+
+        Assert.Equal(new[] { R, U, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(1, review.Current);
+        Assert.Equal(1, changes());
+        Assert.False(review.IsRecycled(0));
+    }
+
+    [Fact]
+    public void Recycle_does_nothing_on_a_copied_photo()
+    {
+        var review = ReviewWithACopiedPhoto(start: 1);
+        var changes = CountChanges(review);
+
+        Assert.Null(review.Recycle());
+
+        Assert.Equal(1, review.Current);
+        Assert.Equal(new[] { U, K, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(0, changes());
+    }
+
+    [Fact]
+    public void A_recycle_that_sent_no_file_is_undone_as_a_reject()
+    {
+        var review = Review(start: 0);
+        review.Keep();
+        review.Recycle();   // no store, so no file went
+
+        review.Undo();
+
+        Assert.Equal(new[] { K, U, U, U, U, U, U, U }, AllDecisions(review));
+        Assert.Equal(1, review.Current);
+    }
 }

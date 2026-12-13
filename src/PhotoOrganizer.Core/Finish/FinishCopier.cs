@@ -8,7 +8,7 @@ namespace PhotoOrganizer.Core.Finish;
 
 /// <summary>
 /// Carries out the copy part of a <see cref="FinishPlan"/> exactly as planned: no name is worked out again here.
-/// Files are only read in the Sources (ADR 0001) and nothing in the Output folder is overwritten.
+/// Files are only read in the Sources (ADR 0003) and nothing in the Output folder is overwritten.
 /// </summary>
 /// <remarks>
 /// Each file is written under a temporary name in the subfolder (<see cref="PartialSuffix"/>, which no scan takes for a

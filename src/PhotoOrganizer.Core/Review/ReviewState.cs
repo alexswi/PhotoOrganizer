@@ -20,6 +20,8 @@ public sealed class ReviewState
     readonly Decision[] decisions;   // decision on each Photo, by position
     readonly IReviewStore? store;
     readonly HashSet<long> copied;   // ids of the Photos with a Copy in the Output folder
+    readonly HashSet<long> recycled = [];   // ids of the Photos whose files Del sent to the Recycle Bin in this review
+    readonly List<ReviewPhoto> photos;   // what Photos shows; a recycled Photo's entry loses the Copies that went
     readonly Stack<DecisionAction> history = new();   // decision actions made in this review, the last on top; F9 pops
 
     /// <param name="session">The Session under review.</param>
@@ -35,7 +37,8 @@ public sealed class ReviewState
     {
         Session = session;
         // Ties in capture time are broken by Photo id, so the order is the same every time the Session is opened.
-        Photos = photos.OrderBy(p => p.CaptureTime).ThenBy(p => p.Id).ToList();
+        this.photos = photos.OrderBy(p => p.CaptureTime).ThenBy(p => p.Id).ToList();
+        Photos = this.photos;
         if (Photos.Count == 0) throw new ArgumentException("A Session under review has at least one Photo.", nameof(photos));
         Sequences = Grouping.Sequences.Split(Photos, p => p.CaptureTime, p => p.Camera);
         sequenceOf = new int[Photos.Count];
@@ -85,6 +88,15 @@ public sealed class ReviewState
     /// locked, so that the library always matches what is in the Output folder. No key changes it, undo included.
     /// </summary>
     public bool IsCopied(int index) => decisions[index] == Decision.Kept && copied.Contains(Photos[index].Id);
+
+    /// <summary>
+    /// True for a Photo whose files Del sent to the Recycle Bin in this review: it stays Rejected, since its files are
+    /// gone, so no key changes its decision, undo included. Shown in the review with the Copies it has left, if any.
+    /// </summary>
+    public bool IsRecycled(int index) => recycled.Contains(Photos[index].Id);
+
+    /// <summary>A Photo whose decision no key changes: copied (<see cref="IsCopied"/>) or recycled (<see cref="IsRecycled"/>).</summary>
+    bool IsLocked(int index) => IsCopied(index) || IsRecycled(index);
 
     /// <summary>
     /// Tells an open review that these Photos now have a Copy in the Output folder, as after a Finish. From then on the
@@ -159,6 +171,46 @@ public sealed class ReviewState
         Decide(changes, then: Math.Min(sequence.End, Photos.Count - 1));
     }
 
+    /// <summary>
+    /// Del. Recycle: marks the current Photo Rejected, has the store send to the Recycle Bin those of its files that
+    /// Clean-up would remove (<see cref="IReviewStore.Recycle"/>), then goes to the next Photo as F4 does. Once any file
+    /// has gone, the mark is not an action to undo, and the Photo is locked for as long as this review is open
+    /// (<see cref="IsRecycled"/>). When no file went (all on a memory card, say), it was only a reject, and F9 undoes it
+    /// as one. What could not go stays for Clean-up, and pressing Del on the Photo again tries again. On a copied Photo
+    /// it does nothing at all.
+    /// </summary>
+    /// <returns>What was recycled, or null when nothing was tried (a copied Photo, or a review without a store).</returns>
+    /// <remarks>
+    /// If the store throws after the Rejected mark is saved, the review still shows the mark and moves on, then the
+    /// exception comes out of this call for the screen to report.
+    /// </remarks>
+    public RecycleResult? Recycle()
+    {
+        if (IsCopied(Current)) return null;
+        int at = Current, then = Math.Min(Current + 1, Photos.Count - 1);
+        var photo = CurrentPhoto;
+        var applied = Apply(new DecisionAction(photo.Id, [Change(at, Decision.Rejected)]), then);
+        if (applied is null && then != at) store?.SavePosition(Photos[then].Id);
+        RecycleResult? result = null;
+        try
+        {
+            result = store?.Recycle(photo.Id);
+        }
+        finally
+        {
+            if (result is { Recycled.Count: > 0 } went)
+            {
+                recycled.Add(photo.Id);
+                photos[at] = photo with { Copies = photo.Copies.Where(c => !went.Recycled.Contains(c.Path, StringComparer.OrdinalIgnoreCase)).ToList() };
+            }
+            else if (applied != null) history.Push(applied);
+            MoveTo(then);
+            Direction = +1;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+        return result;
+    }
+
     DecisionChange Change(int index, Decision to) => new(Photos[index].Id, decisions[index], to);
 
     /// <summary>
@@ -198,13 +250,13 @@ public sealed class ReviewState
     /// <summary>
     /// The one way decisions change, for decision keys and undo alike: the action and the Photo the review goes to
     /// <paramref name="then"/> are saved first, then the decisions are set here; the caller moves and raises
-    /// <see cref="Changed"/>. Changes that leave a decision as it was are dropped, and so are changes to a copied Photo
-    /// (<see cref="IsCopied"/>), whatever key is pressed (F3/F4/F5 and F9 alike). Returns what was applied, which is what
+    /// <see cref="Changed"/>. Changes that leave a decision as it was are dropped, and so are changes to a copied or
+    /// recycled Photo (<see cref="IsLocked"/>), whatever key is pressed (F3/F4/F5, F9 and Del alike). Returns what was applied, which is what
     /// undo reverses, or null when no change was left (then nothing is saved).
     /// </summary>
     DecisionAction? Apply(DecisionAction action, int then)
     {
-        var changes = action.Changes.Where(c => c.From != c.To && !IsCopied(IndexOf(c.PhotoId))).ToList();
+        var changes = action.Changes.Where(c => c.From != c.To && !IsLocked(IndexOf(c.PhotoId))).ToList();
         if (changes.Count == 0) return null;
         var applied = action with { Changes = changes };
         store?.SaveDecisions(applied, Photos[then].Id);
