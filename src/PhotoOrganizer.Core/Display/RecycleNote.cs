@@ -24,8 +24,8 @@ public static class RecycleNote
             int n => $"{name}: {Files(n)}{(result.SidecarsRecycled > 0 ? $" and {Sidecars(result.SidecarsRecycled)}" : "")} sent to the Recycle Bin.",
         };
         var stayed = new List<string>();
-        // Files went, then something stopped it: the files not yet tried stay, for Del again or Clean-up.
-        if (result.Recycled.Count > 0 && result.Failure != null) stayed.Add($"Then it stopped, so the rest stays: {result.Failure}");
+        // Files went, then something failed: any file not yet tried stays, for Del again or Clean-up.
+        if (result.Recycled.Count > 0 && result.Failure != null) stayed.Add($"Then something failed, and any file not yet sent stays: {result.Failure}");
         stayed.AddRange(result.LeftAlone.Select(c => $"{c.Path} stays ({WhyLeftAlone(c.Reason)})."));
         stayed.AddRange(result.OutOfReach.Select(c =>
             $"{c.Path} cannot be found now, so the other Copies stay too; Del again once it is back, or Clean-up, can take them."));

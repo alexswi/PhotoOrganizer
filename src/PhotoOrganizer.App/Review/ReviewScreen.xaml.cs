@@ -30,6 +30,8 @@ public partial class ReviewScreen : UserControl
     bool settingSpot;
     // When the last Del finished (Environment.TickCount): keys pressed while it was working are dropped, null before any.
     int? delFinishedAt;
+    // Longer than any Del takes (milliseconds): a key stamped earlier than this before it finished is not one it held up.
+    const int QueuedKeyWindow = 120_000;
     readonly List<Tile> tiles = [];
     int stripSequence = -1;
 
@@ -132,8 +134,9 @@ public partial class ReviewScreen : UserControl
     void OnKey(object sender, KeyEventArgs e)
     {
         // A key pressed while Del was working (it reads and recycles on this thread) waited in the queue: dropped, so a
-        // second Del does not recycle the next Photo before it was ever seen. Timestamps and TickCount share a clock.
-        if (delFinishedAt is { } finished && unchecked(e.Timestamp - finished) < 0)
+        // second Del does not recycle the next Photo before it was ever seen. Timestamp and TickCount are both the
+        // milliseconds since Windows started; the bound keeps the guard from ever swallowing keys if they were not.
+        if (delFinishedAt is { } finished && unchecked(e.Timestamp - finished) is < 0 and > -QueuedKeyWindow)
         {
             e.Handled = true;
             return;

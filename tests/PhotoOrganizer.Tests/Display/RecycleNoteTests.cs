@@ -52,7 +52,7 @@ public class RecycleNoteTests
     {
         var note = RecycleNote.Of("X.CR3", Result(recycled: 1, failure: "The shell stopped."));
 
-        Assert.Equal("X.CR3 was sent to the Recycle Bin.\nThen it stopped, so the rest stays: The shell stopped.", note);
+        Assert.Equal("X.CR3 was sent to the Recycle Bin.\nThen something failed, and any file not yet sent stays: The shell stopped.", note);
     }
 
     [Fact]

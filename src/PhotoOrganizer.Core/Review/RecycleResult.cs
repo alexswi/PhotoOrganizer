@@ -11,8 +11,8 @@ namespace PhotoOrganizer.Core.Review;
 /// <param name="Recycled">The Copies sent to the Recycle Bin (not counting Sidecars, which went with them).</param>
 /// <param name="NotRemoved">Files that could have gone but stayed (and Sidecars that could not be sent), each with why.</param>
 /// <param name="Failure">
-/// What stopped Recycle before it was done, or null when nothing did. The Copies in <see cref="Recycled"/> went all the
-/// same; when it is empty, nothing was sent.
+/// What failed, or null when nothing did: what stopped Recycle before it was done, or that the review could not save
+/// its place afterwards. The Copies in <see cref="Recycled"/> went all the same; when it is empty, nothing was sent.
 /// </param>
 public sealed record RecycleResult(
     long PhotoId,

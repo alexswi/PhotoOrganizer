@@ -402,7 +402,7 @@ public class RecycleTests : IDisposable
         Assert.Equal(1, review.Current);
         var note = RecycleNote.Of("065A0041.CR3", result);
         Assert.Contains("065A0041.CR3 was sent to the Recycle Bin.", note);
-        Assert.Contains("stopped", note);
+        Assert.Contains("Then something failed", note);
         review.Undo();
         Assert.Equal(Decision.Rejected, review.DecisionOf(0));
         var again = t.Reopen().OpenReview(t.Library.ListSessions().Single().Id);

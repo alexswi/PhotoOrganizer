@@ -212,8 +212,9 @@ public sealed class ReviewState
     /// </returns>
     /// <remarks>
     /// The files are recycled first, then the mark is saved: the library has already saved it as Rejected, and a Photo
-    /// the library refuses is left exactly as it was. Only a failure to save the mark or the position comes out of this
-    /// call, as from F4.
+    /// the library refuses is left exactly as it was. Once a file has gone nothing comes out of this call (a failure to
+    /// save the position is told in <see cref="RecycleResult.Failure"/>); before that, only a failure to save the mark
+    /// or the position does, as from F4.
     /// </remarks>
     public RecycleResult? Recycle()
     {
@@ -243,7 +244,15 @@ public sealed class ReviewState
             recycled.Add(photo.Id);
             decisions[at] = Decision.Rejected;
             photos[at] = photo with { Copies = photo.Copies.Where(c => !went.Recycled.Contains(c.Path, StringComparer.OrdinalIgnoreCase)).ToList() };
-            if (then != at) store?.SavePosition(Photos[then].Id);
+            try
+            {
+                if (then != at) store?.SavePosition(Photos[then].Id);
+            }
+            catch (Exception e) when (e is DbException or IOException)
+            {
+                // The files and the mark are already settled; only the place in the review is lost, so it is told, not thrown.
+                result = went with { Failure = $"{(went.Failure is null ? "" : went.Failure + " ")}The place in the review was not saved: {e.Message}" };
+            }
         }
         else if (Apply(new DecisionAction(photo.Id, [Change(at, Decision.Rejected)]), then) is { } applied) history.Push(applied);
         else if (then != at) store?.SavePosition(Photos[then].Id);
