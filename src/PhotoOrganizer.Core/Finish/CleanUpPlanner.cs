@@ -7,8 +7,9 @@ using PhotoOrganizer.Core.Storage;
 namespace PhotoOrganizer.Core.Finish;
 
 /// <summary>
-/// Works out the <see cref="CleanUpPlan"/> of a Session beside its <see cref="CopyPlan"/>: reads the library and asks
-/// whether files exist, writes nothing and compares nothing.
+/// Works out the <see cref="CleanUpPlan"/> of a Session beside its <see cref="CopyPlan"/>, and, through
+/// <see cref="PlanPhoto"/>, one Rejected Photo's part for Recycle: reads the library and asks whether files exist,
+/// writes nothing and compares nothing.
 /// </summary>
 sealed class CleanUpPlanner(FinishContext library)
 {

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using PhotoOrganizer.Core;
 
@@ -36,7 +37,7 @@ sealed class WindowsRecycleBin : IRecycleBin
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         thread.Join();
-        if (error != null) throw error;
+        if (error != null) ExceptionDispatchInfo.Capture(error).Throw();   // with the stack trace of the thread it came from
         if (File.Exists(full)) throw new IOException($"{full} was not sent to the Recycle Bin.");
     }
 

@@ -10,7 +10,7 @@
     <Grid x:Name="Layout">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
-            <!-- At least 64; taller when the key bar needs a second row (a monitor that isn't wide) -->
+            <!-- At least 64; taller when the key bar needs a second row (as on a 16:9 monitor) -->
             <RowDefinition Height="Auto" MinHeight="64" />
             <RowDefinition Height="8" />
         </Grid.RowDefinitions>
@@ -72,7 +72,7 @@
                     <TextBlock x:Name="ZoomChipText" FontFamily="{StaticResource Mono}" FontSize="14" Foreground="{StaticResource Amber}" />
                 </Border>
             </StackPanel>
-            <!-- What the last Del did, until the next key: bottom centre, clear of the decision badge and the navigator -->
+            <!-- What the last Del did, until another key is pressed: bottom centre, clear of the decision badge and the navigator -->
             <Border x:Name="RecycleNote" Visibility="Collapsed" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom"
                     Margin="24" Padding="14,8" CornerRadius="6" Background="{StaticResource MarkBackdrop}" MaxWidth="640">
                 <TextBlock x:Name="RecycleNoteText" FontSize="14" TextWrapping="Wrap" Foreground="{StaticResource Text}" />

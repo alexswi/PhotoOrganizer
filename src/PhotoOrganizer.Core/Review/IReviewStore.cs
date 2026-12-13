@@ -12,10 +12,4 @@ public interface IReviewStore
 
     /// <summary>Remembers the Photo the review is on (by Photo id), so the Session opens there next time.</summary>
     void SavePosition(long photoId);
-
-    /// <summary>
-    /// Recycle (Del): sends to the Recycle Bin the files of the Photo, already saved as Rejected, that Clean-up would
-    /// remove, as <see cref="PhotoLibrary.RecyclePhoto"/> does. Throws when nothing can be recycled at all (no Recycle Bin).
-    /// </summary>
-    RecycleResult Recycle(long photoId);
 }

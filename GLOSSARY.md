@@ -54,7 +54,7 @@ The state of a **Photo** the photographer chose to develop. A **Sequence** may h
 _Avoid_: Selected, picked, best
 
 **Rejected**:
-The state of a **Photo** the photographer chose not to develop. Rejecting marks the **Photo**; its **Copies** stay on disk until **Clean-up**, unless it was rejected by **Recycle**.
+The state of a **Photo** the photographer chose not to develop. Rejecting marks the **Photo**; its **Copies** stay on disk until **Clean-up**. **Recycle** rejects it and sends at once those that **Clean-up** would remove.
 _Avoid_: Deleted, removed
 
 **Recycle**:

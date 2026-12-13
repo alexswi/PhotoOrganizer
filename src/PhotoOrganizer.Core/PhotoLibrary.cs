@@ -315,6 +315,8 @@ public sealed class PhotoLibrary : IDisposable
     /// library as it is made, on the screen's thread; the Photos and Copies are a snapshot, so the review can read image
     /// files from other threads. A Kept Photo already copied to the Output folder (<see cref="IsCopiedToOutputFolder"/>)
     /// stays in the review, locked (<see cref="ReviewState.IsCopied"/>); a review open during a Finish does not learn of it.
+    /// So is a Rejected Photo with no Copy left (<see cref="ReviewState.HasNoFileLeft"/>). Del in the review is
+    /// <see cref="RecyclePhoto"/>.
     /// </summary>
     /// <exception cref="KeyNotFoundException">There is no Session with this id, or it offers no Photo for review.</exception>
     public ReviewState OpenReview(long sessionId)
@@ -348,11 +350,13 @@ public sealed class PhotoLibrary : IDisposable
             if (row.Copy != null) photo.Copies.Add(row.Copy);
         }
         return new ReviewState(session, photos.Select(p => new ReviewPhoto(p.Key, p.Value.Time, p.Value.Camera, p.Value.Orientation, p.Value.Copies)),
-            decisions: decisions, store: new LibraryReviewStore(db, sessionId, RecyclePhoto), startPhoto: LibraryReviewStore.PositionOf(db, sessionId),
+            decisions: decisions, store: new LibraryReviewStore(db, sessionId), recycle: RecyclePhoto, startPhoto: LibraryReviewStore.PositionOf(db, sessionId),
             // As IsCopiedToOutputFolder, from the Copies just read rather than a query per Photo.
             copied: OutputFolder is { } output
                 ? photos.Where(p => p.Value.Copies.Any(c => Folders.Contains(output, c.Path))).Select(p => p.Key)
-                : []);
+                : [],
+            // Their files went to the Recycle Bin (by Del or Clean-up) or are otherwise gone: nothing is left to keep.
+            noFileLeft: photos.Where(p => p.Value.Copies.Count == 0 && decisions[p.Key] == Decision.Rejected).Select(p => p.Key));
     }
 
     /// <summary>
@@ -407,8 +411,8 @@ public sealed class PhotoLibrary : IDisposable
 
     /// <summary>
     /// Clean-up, as the photographer agreed to it in the Finish summary: carries out the Clean-up part of
-    /// <paramref name="plan"/> exactly. With <see cref="RecyclePhoto"/>, which follows the same rules for one Rejected
-    /// Photo, the only operation that removes files (ADR 0003).
+    /// <paramref name="plan"/> exactly. One of the two operations that remove files (ADR 0003); the other is
+    /// <see cref="RecyclePhoto"/>, which follows the same rules for one Rejected Photo.
     /// </summary>
     /// <exception cref="InvalidOperationException">The library was opened without a Recycle Bin.</exception>
     public CleanUpResult CleanUp(FinishPlan plan, IProgress<CleanUpProgress>? progress = null, CancellationToken cancellationToken = default)
@@ -422,13 +426,19 @@ public sealed class PhotoLibrary : IDisposable
     /// Recycle, as Del does in the review: marks the Photo Rejected and at once sends to the Recycle Bin, with their
     /// Sidecars, those of its Copies that Clean-up would remove from a Rejected Photo, after the same checks (ADR 0003):
     /// nothing on a memory card, in a Developed folder, in the Output folder or outside the Sources; each file still the
-    /// one scanned; and if its Copies differ from each other, or one cannot be compared now, none of them goes.
-    /// What stays is left to Clean-up. The removed Copies are forgotten at once; the Photo and its decision are not.
+    /// one scanned; and if its Copies differ from each other, or one cannot be compared now (other than a Copy on a
+    /// memory card out of the reader), none of them goes. What stays is left to Clean-up. The removed Copies are
+    /// forgotten at once; the Photo and its decision are not.
     /// </summary>
-    /// <remarks>Runs on the caller's thread, reading every Copy of the Photo byte for byte when it has more than one.</remarks>
+    /// <remarks>
+    /// Runs on the caller's thread, reading every Copy of the Photo byte for byte when it has more than one. Once a file
+    /// has gone it no longer throws: the result lists what went, and <see cref="RecycleResult.Failure"/> what stopped it.
+    /// </remarks>
+    /// <exception cref="RecycleRefusedException">
+    /// The Photo is Developed, or a Kept Photo already copied to the Output folder (locked). Nothing is changed.
+    /// </exception>
     /// <exception cref="InvalidOperationException">
-    /// The library was opened without a Recycle Bin, no Output folder has been chosen, or the Photo is Developed or a
-    /// Kept Photo already copied to the Output folder (locked). Nothing is changed.
+    /// The library was opened without a Recycle Bin, or no Output folder has been chosen. Nothing is changed.
     /// </exception>
     /// <exception cref="KeyNotFoundException">There is no Photo with this id.</exception>
     public RecycleResult RecyclePhoto(long photoId)
@@ -437,18 +447,17 @@ public sealed class PhotoLibrary : IDisposable
         var output = OutputFolder ?? throw new InvalidOperationException("No Output folder has been chosen.");
         var state = db.Scalar(null, "SELECT state FROM photos WHERE id = $id", ("$id", photoId))
             ?? throw new KeyNotFoundException($"There is no Photo {photoId}.");
-        if (IsDeveloped(photoId)) throw new InvalidOperationException("A Developed Photo is not reviewed, so it is never recycled.");
+        if (IsDeveloped(photoId)) throw new RecycleRefusedException("A Developed Photo is not reviewed, so it is never recycled.");
         if ((Decision)Convert.ToInt32(state, CultureInfo.InvariantCulture) == Decision.Kept && IsCopiedToOutputFolder(photoId))
-            throw new InvalidOperationException("A Kept Photo already copied to the Output folder is locked.");
+            throw new RecycleRefusedException("A Kept Photo already copied to the Output folder is locked.");
 
         db.Execute(null, "UPDATE photos SET state = $state WHERE id = $id", ("$state", (int)Decision.Rejected), ("$id", photoId));
         var context = FinishContextFor(output);
         var leftAlone = new List<CopyLeftAlone>();
         var outOfReach = new List<CopyOutOfReach>();
-        if (new CleanUpPlanner(context).PlanPhoto(photoId, Decision.Rejected, plannedInOutput: null, leftAlone, outOfReach) is not { } toRemove)
-            return new RecycleResult(photoId, [], 0, 0, leftAlone, outOfReach, []);
-        var (result, removed) = new CleanUpRemover(db, bin, new CleanUpProtection(context)).Recycle(toRemove);
-        return new RecycleResult(photoId, removed, result.SidecarsRemoved, result.BytesFreed, leftAlone, outOfReach, result.NotRemoved);
+        return new CleanUpPlanner(context).PlanPhoto(photoId, Decision.Rejected, plannedInOutput: null, leftAlone, outOfReach) is { } toRemove
+            ? new CleanUpRemover(db, bin, new CleanUpProtection(context)).Recycle(toRemove, leftAlone, outOfReach)
+            : RecycleResult.NothingSent(photoId, leftAlone, outOfReach);
     }
 
     FinishContext FinishContextFor(string outputFolder) => new(db, Drives, developed, outputFolder);

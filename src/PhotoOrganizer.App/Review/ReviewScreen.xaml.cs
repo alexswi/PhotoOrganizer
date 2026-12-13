@@ -28,6 +28,8 @@ public partial class ReviewScreen : UserControl
     readonly PixelView pixelsInPlace;
     readonly TextBlock zoomKeyAction;
     bool settingSpot;
+    // When the last Del finished (Environment.TickCount): keys pressed while it was working are dropped, null before any.
+    int? delFinishedAt;
     readonly List<Tile> tiles = [];
     int stripSequence = -1;
 
@@ -129,6 +131,13 @@ public partial class ReviewScreen : UserControl
 
     void OnKey(object sender, KeyEventArgs e)
     {
+        // A key pressed while Del was working (it reads and recycles on this thread) waited in the queue: dropped, so a
+        // second Del does not recycle the next Photo before it was ever seen. Timestamps and TickCount share a clock.
+        if (delFinishedAt is { } finished && unchecked(e.Timestamp - finished) < 0)
+        {
+            e.Handled = true;
+            return;
+        }
         // F10 arrives as Key.System; handled here so Windows does not enter menu mode. Other Alt combinations (Alt+F4)
         // are left to Windows.
         if (e.Key == Key.System && e.SystemKey == Key.F10 && Keyboard.Modifiers == ModifierKeys.None)
@@ -138,7 +147,9 @@ public partial class ReviewScreen : UserControl
             return;
         }
         if (e.Key == Key.System) return;
-        RecycleNote.Visibility = Visibility.Collapsed;
+        // The note stays through a held Del's repeats and a modifier pressed alone: only another key hides it.
+        if (!e.IsRepeat && e.Key is not (Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl or Key.LWin or Key.RWin))
+            RecycleNote.Visibility = Visibility.Collapsed;
         switch (e.Key)
         {
             // Held, Del acts once: auto-repeat would send a run of Photos to the Recycle Bin unseen.
@@ -167,51 +178,23 @@ public partial class ReviewScreen : UserControl
 
     /// <summary>
     /// Del: the Photo is Rejected and its files that Clean-up would remove go to the Recycle Bin at once (ADR 0003). The
-    /// note over the photo says what went, and what stayed and why, until the next key.
+    /// note over the photo says what went, and what stayed and why (<see cref="Core.Display.RecycleNote"/>), until
+    /// another key is pressed.
     /// </summary>
     void Recycle()
     {
         string name = review.CurrentPhoto.FileName ?? "This photo";
-        string note;
         try
         {
             if (review.Recycle() is not { } result) return;
-            note = RecycleNoteOf(name, result);
+            RecycleNoteText.Text = Core.Display.RecycleNote.Of(name, result);
+            RecycleNote.Visibility = Visibility.Visible;
         }
-        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
+        finally
         {
-            note = $"{name} is rejected, but nothing was sent to the Recycle Bin: {ex.Message}";
+            delFinishedAt = Environment.TickCount;
         }
-        RecycleNoteText.Text = note;
-        RecycleNote.Visibility = Visibility.Visible;
     }
-
-    static string RecycleNoteOf(string name, RecycleResult result)
-    {
-        var went = result.Recycled.Count switch
-        {
-            0 => $"{name} is rejected; nothing was sent to the Recycle Bin.",
-            1 when result.SidecarsRecycled == 0 => $"{name} was sent to the Recycle Bin.",
-            int n => $"{name}: {Files(n)}{(result.SidecarsRecycled > 0 ? $" and {Sidecars(result.SidecarsRecycled)}" : "")} sent to the Recycle Bin.",
-        };
-        var stayed = result.LeftAlone.Select(c => $"{c.Path} stays ({WhyLeftAlone(c.Reason)}).")
-            .Concat(result.OutOfReach.Select(c => $"{c.Path} cannot be found now; Clean-up will take it later."))
-            .Concat(result.NotRemoved.Select(c => $"{c.Path} stays: {c.Reason}"))
-            .ToList();
-        return stayed.Count == 0 ? went : $"{went}\n{string.Join("\n", stayed.Take(3))}{(stayed.Count > 3 ? $"\n…and {stayed.Count - 3:N0} more." : "")}";
-
-        static string Files(int n) => n == 1 ? "1 file" : string.Create(CultureInfo.InvariantCulture, $"{n:N0} files");
-        static string Sidecars(int n) => n == 1 ? "1 Sidecar" : string.Create(CultureInfo.InvariantCulture, $"{n:N0} Sidecars");
-    }
-
-    static string WhyLeftAlone(Core.Finish.LeftAloneReason reason) => reason switch
-    {
-        Core.Finish.LeftAloneReason.MemoryCard => "on a memory card",
-        Core.Finish.LeftAloneReason.DevelopedFolder => "in a Developed folder",
-        Core.Finish.LeftAloneReason.OutputFolder => "in the output folder",
-        Core.Finish.LeftAloneReason.DevelopedPhoto => "a Developed photo",
-        _ => "outside the Sources",
-    };
 
     /// <summary>Redraws everything that depends on the current Photo and asks for the images it needs.</summary>
     void Show()
@@ -256,7 +239,10 @@ public partial class ReviewScreen : UserControl
             _ when copied => ("Kept · copied to the output folder, locked", (Brush)FindResource("KeptInk"), (Brush)FindResource("Kept"), FontWeights.SemiBold),
             Decision.Kept => ("Kept", (Brush)FindResource("Kept"), (Brush)FindResource("KeptInk"), FontWeights.SemiBold),
             Decision.Rejected when review.IsRecycled(review.Current) =>
-                ("Rejected · sent to the Recycle Bin", (Brush)FindResource("RejectedFill"), Brushes.White, FontWeights.SemiBold),
+                (review.CurrentPhoto.Copies.Count > 0 ? "Rejected · partly sent to the Recycle Bin" : "Rejected · sent to the Recycle Bin",
+                    (Brush)FindResource("RejectedFill"), Brushes.White, FontWeights.SemiBold),
+            Decision.Rejected when review.HasNoFileLeft(review.Current) =>
+                ("Rejected · no file left", (Brush)FindResource("RejectedFill"), Brushes.White, FontWeights.SemiBold),
             Decision.Rejected => ("Rejected", (Brush)FindResource("RejectedFill"), Brushes.White, FontWeights.SemiBold),
             _ => ("Undecided", (Brush)FindResource("MarkBackdrop"), (Brush)FindResource("TextSecondary"), FontWeights.Medium),
         };
