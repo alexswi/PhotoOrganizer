@@ -247,6 +247,45 @@ public class FinishTests : IDisposable
     }
 
     [Fact]
+    public void A_session_named_in_the_summary_and_planned_again_is_copied_into_the_subfolder_with_its_new_name()
+    {
+        t.Photo("card/a.CR3", "2025-08-12 09:00:00");
+        t.Photo("card/b.CR3", "2025-08-12 09:05:00");
+        var session = ScanAndDecide(Decision.Kept, Decision.Kept);
+        Assert.Equal(Path.Combine(Output, "2025-08-12"), t.Library.PlanFinish(session.Id).Copy.Subfolder);
+
+        t.Library.RenameSession(session.Id, "Free Trail");
+        var plan = t.Library.PlanFinish(session.Id);
+        var result = t.Library.Finish(plan);
+
+        var subfolder = Path.Combine(Output, "2025-08-12 Free Trail");
+        Assert.Equal("Free Trail", plan.Session.Name);
+        Assert.Equal(subfolder, plan.Copy.Subfolder);
+        Assert.All(plan.Copy.Photos, p => Assert.Equal(subfolder, Path.GetDirectoryName(p.File.To)));
+        Assert.Equal(2, result.PhotosCopied);
+        Assert.Equal(["a.CR3", "b.CR3"], FileNamesIn(subfolder));
+        Assert.Equal([subfolder], Directory.GetDirectories(Output));
+    }
+
+    [Fact]
+    public void After_a_session_already_finished_is_renamed_its_copied_photos_stay_and_only_newly_kept_ones_go_into_the_new_subfolder()
+    {
+        t.Photo("card/a.CR3", "2025-08-12 09:00:00");
+        t.Photo("card/b.CR3", "2025-08-12 09:05:00");
+        var session = ScanAndDecide(Decision.Kept);
+        t.Library.Finish(t.Library.PlanFinish(session.Id));
+        t.Library.OpenReview(session.Id).Keep();   // b, where the review was left
+
+        t.Library.RenameSession(session.Id, "Free Trail");
+        var plan = t.Library.PlanFinish(session.Id);
+        t.Library.Finish(plan);
+
+        Assert.Equal(1, plan.Copy.AlreadyCopied);
+        Assert.Equal(["a.CR3"], FileNamesIn(Path.Combine(Output, "2025-08-12")));
+        Assert.Equal(["b.CR3"], FileNamesIn(Path.Combine(Output, "2025-08-12 Free Trail")));
+    }
+
+    [Fact]
     public void A_finish_with_nothing_new_copies_nothing_and_says_so()
     {
         t.Photo("card/a.CR3", "2025-08-12 09:00:00");

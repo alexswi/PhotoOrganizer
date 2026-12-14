@@ -457,8 +457,8 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// F10: shows the Finish summary of a Session over the list (or over its review). Esc comes back to where F10 was
-    /// pressed: the same review if nothing was copied or cleaned up, a review opened afresh if something was (copied
-    /// Photos change what the review allows, removed files its Copies), or the list, refreshed.
+    /// pressed: the same review if nothing was copied, cleaned up or renamed, a review opened afresh if something was
+    /// (copied Photos change what the review allows, removed files its Copies, a new name its bar), or the list, refreshed.
     /// </summary>
     void OpenFinish(SessionSummary session, ReviewScreen? fromReview)
     {

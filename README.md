@@ -50,7 +50,8 @@ dotnet run --project src/PhotoOrganizer.App -- --data-dir <temp folder> [--outpu
   switches the Photo between whole and 100% (a click on the whole Photo goes to 100% there), drag to pan, and a
   navigator in the corner shows where the 100% view is. Both use the same spot.
 - In the Finish summary Enter copies the Kept Photos exactly as shown (with nothing new to copy it only records that
-  Finish was run). Once every Kept Photo is copied, Delete cleans up the Session as shown: its files go to the real
+  Finish was run). Before the copy, F2 names the Session in place, as in the list (Enter saves, Esc cancels), and the
+  summary is worked out again for the subfolder with the new name. Once every Kept Photo is copied, Delete cleans up the Session as shown: its files go to the real
   Recycle Bin. Esc stops a running copy or Clean-up, and otherwise goes back to where F10 was pressed. A smoke test of
   Finish must use an Output folder and Sources in a temporary folder, and must never press Delete, here or in the
   review: the app always sends to the real Recycle Bin.
