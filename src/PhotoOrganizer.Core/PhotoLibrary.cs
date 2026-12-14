@@ -527,7 +527,7 @@ public sealed class PhotoLibrary : IDisposable
         .ToLookup(c => c.Session, c => c.Copy);
 
     /// <summary>
-    /// Names a Session, as F2 in the Session list does. Spaces around the name are dropped; a name that cannot be part
+    /// Names a Session, as F2 in the Session list or in the Finish summary does. Spaces around the name are dropped; a name that cannot be part
     /// of a Windows folder name is refused (see <see cref="SessionName.Problem"/>), because it becomes the end of the
     /// Session's output subfolder. A renamed Session is never changed by a later scan: new Photos of its days arrive as
     /// a Session of their own.

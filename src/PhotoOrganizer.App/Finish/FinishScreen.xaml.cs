@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using PhotoOrganizer.Core;
 using PhotoOrganizer.Core.Finish;
+using PhotoOrganizer.Core.Sessions;
 
 namespace PhotoOrganizer.App.Finish;
 
@@ -14,7 +15,9 @@ namespace PhotoOrganizer.App.Finish;
 /// The Finish summary of one Session. Thin: it shows the <see cref="FinishPlan"/> the library worked out and asks its two
 /// questions. Enter (or the copy button) has the library carry out the copy as planned; once the copy has finished, the
 /// plan is worked out again and Delete (or the clean-up button) has the library carry out its Clean-up part, exactly as
-/// shown. Esc leaves with nothing more done, or stops a running copy or Clean-up. While it is open it takes every key.
+/// shown. Esc leaves with nothing more done, or stops a running copy or Clean-up. Before the copy, F2 names the Session,
+/// as in the Session list, and the plan is worked out again for the subfolder with the new name. While it is open it
+/// takes every key.
 /// </summary>
 /// <remarks>
 /// The copy and Clean-up run off the screen thread. The library is not thread-safe: while <see cref="IsWorking"/>, the
@@ -26,11 +29,11 @@ public partial class FinishScreen : UserControl
     FinishPlan plan;
     readonly string backTo;
     CancellationTokenSource? cancel;
-    bool copied, cleanedUp;
+    bool copied, cleanedUp, renamed, naming;
 
     /// <summary>
-    /// Raised when the photographer leaves the summary (Esc). The argument is true when files were copied or cleaned up:
-    /// what the review shows has changed.
+    /// Raised when the photographer leaves the summary (Esc). The argument is true when files were copied or cleaned up,
+    /// or the Session was named: what the review shows has changed.
     /// </summary>
     public event EventHandler<bool>? Closed;
 
@@ -59,15 +62,151 @@ public partial class FinishScreen : UserControl
     {
         // Alt combinations (Alt+F4) are left to Windows; F10 does nothing more here, so Windows' menu mode is kept out.
         if (e.Key == Key.System && e.SystemKey != Key.F10) return;
+        if (naming)
+        {
+            OnNamingKey(e);
+            return;
+        }
         switch (e.Key)
         {
             case Key.Escape when IsWorking: CancelWork(); break;
-            case Key.Escape: Closed?.Invoke(this, copied || cleanedUp); break;
+            case Key.Escape: Closed?.Invoke(this, copied || cleanedUp || renamed); break;
             case Key.Enter when !e.IsRepeat && CopyButton.IsEnabled: _ = CopyAsync(); break;
             // Its own key, never Enter: a second or held Enter after the copy must not remove anything.
             case Key.Delete when !e.IsRepeat && CleanUpButton.IsEnabled: _ = CleanUpAsync(); break;
+            case Key.F2 when !e.IsRepeat && CanName: StartNaming(); break;
         }
         e.Handled = true;
+    }
+
+    /// <summary>
+    /// Keys while the name box is open: Enter saves the name (never starts the copy), Esc closes the box (never the
+    /// screen). Every other key, Del and Backspace included, is left to the box; none of them answers a question here.
+    /// </summary>
+    void OnNamingKey(KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Enter:
+                if (!e.IsRepeat) SaveName();
+                e.Handled = true;
+                break;
+            case Key.Escape:
+                StopNaming();
+                e.Handled = true;
+                break;
+            // Focus stays in the box; F10 must not put Windows in menu mode.
+            case Key.Tab or Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.System:
+                e.Handled = true;
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The Session can be named while nothing runs and nothing has been copied or cleaned up from this summary: the
+    /// name is part of the subfolder the copy goes into, and a plan carried out is not planned again with a new name.
+    /// </summary>
+    bool CanName => !IsWorking && !copied && !cleanedUp;
+
+    /// <summary>F2: opens the name box under the date, with the current name selected.</summary>
+    void StartNaming()
+    {
+        naming = true;
+        NamingDate.Text = OutputSubfolder.NameOf(plan.Session.Date, null);
+        NameBox.Text = plan.Session.Name ?? "";
+        Title.Visibility = Visibility.Collapsed;
+        Naming.Visibility = Visibility.Visible;
+        ShowNameNote();
+        SetKeys();
+        NameBox.Focus();
+        NameBox.SelectAll();
+    }
+
+    void OnNameChanged(object sender, TextChangedEventArgs e)
+    {
+        if (naming) ShowNameNote();
+    }
+
+    /// <summary>Clicking elsewhere while naming cancels the name, as in the Session list.</summary>
+    void OnNameLostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (naming) StopNaming();
+    }
+
+    /// <summary>
+    /// Under the box: why the name typed cannot be used, checked as it is typed (an empty box says nothing until Enter);
+    /// otherwise, when Photos of the Session are already in the Output folder, that they stay where they are.
+    /// </summary>
+    void ShowNameNote(string? problem = null)
+    {
+        problem ??= SessionName.Clean(NameBox.Text).Length == 0 ? null : SessionName.Problem(NameBox.Text);
+        var already = plan.Copy.AlreadyCopied;
+        NameNote.Text = problem
+            ?? (already == 0 || NameChangesNothing ? ""
+                : $"{(already == 1 ? "The 1 photo" : $"The {N(already)} photos")} already in the output folder "
+                  + $"{(already == 1 ? "stays" : "stay")} in {OutputSubfolder.NameOf(plan.Session)}; "
+                  + "only the photos copied from now on go into the folder with the new name.");
+        NameNote.Foreground = (Brush)FindResource(problem != null ? "Amber" : "TextTertiary");
+        NameNote.Visibility = NameNote.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>True when the name typed is the one the Session already has (or nothing, for an unnamed one): Enter just closes the box.</summary>
+    bool NameChangesNothing => SessionName.Clean(NameBox.Text) == (plan.Session.Name ?? "");
+
+    /// <summary>
+    /// Enter in the name box: saves a name a folder can carry (or says why not and stays open), then works the plan out
+    /// again, so the summary shows, and the copy carries out, the subfolder with the new name.
+    /// </summary>
+    void SaveName()
+    {
+        if (NameChangesNothing)
+        {
+            StopNaming();
+            return;
+        }
+        if (SessionName.Problem(NameBox.Text) is { } problem)
+        {
+            ShowNameNote(problem);
+            return;
+        }
+        try
+        {
+            library.RenameSession(plan.Session.Id, NameBox.Text);
+        }
+        catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException)
+        {
+            ShowNameNote(ex.Message);
+            return;
+        }
+        renamed = true;
+        StopNaming();
+        try
+        {
+            plan = library.PlanFinish(plan.Session.Id);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or KeyNotFoundException)
+        {
+            // The plan shown is for the old name: it must not be carried out.
+            Title.Text = OutputSubfolder.NameOf(plan.Session.Date, SessionName.Clean(NameBox.Text));
+            CopyButton.IsEnabled = false;
+            CleanUpButton.IsEnabled = false;
+            CopyNote.Text = $"Finish could not work out what to copy: {ex.Message}";
+            SetKeys();
+            return;
+        }
+        ShowPlan();
+        Keyboard.Focus(CopyButton.IsEnabled ? CopyButton : this);
+    }
+
+    void StopNaming()
+    {
+        if (!naming) return;
+        naming = false;
+        Naming.Visibility = Visibility.Collapsed;
+        NameNote.Visibility = Visibility.Collapsed;
+        Title.Visibility = Visibility.Visible;
+        SetKeys();
+        if (NameBox.IsKeyboardFocusWithin) Keyboard.Focus(CopyButton.IsEnabled ? CopyButton : this);
     }
 
     void OnCopyClick(object sender, RoutedEventArgs e) => _ = CopyAsync();
@@ -307,10 +446,17 @@ public partial class FinishScreen : UserControl
     void SetKeys(string? cancelling = null)
     {
         KeyBar.Children.Clear();
+        if (naming)
+        {
+            KeyBarEntry("Save the name", "Enter");
+            KeyBarEntry("Cancel", "Esc");
+            return;
+        }
         if (cancelling == null)
         {
             if (CopyButton.IsEnabled) KeyBarEntry(plan.Copy.Photos.Count == 0 ? "Finish" : CopyButton.Content.ToString()!, "Enter");
             if (CleanUpButton.IsEnabled) KeyBarEntry(CleanUpButton.Content.ToString()!, "Del");
+            if (CanName) KeyBarEntry(plan.Session.Name == null ? "Name the session" : "Rename", "F2");
         }
         KeyBarEntry(cancelling ?? backTo, "Esc");
     }
