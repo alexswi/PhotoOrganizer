@@ -3,6 +3,16 @@
 A full-screen Windows app that finds Canon CR3 raw files, groups them into Sessions and lets one photographer
 choose which Photos to develop. Terms are defined in `GLOSSARY.md`; decisions are in `docs/adr/`.
 
+## How it works
+
+![The app's flow from start to Clean-up: the first run chooses the Output folder and Sources, a scan reads and
+fingerprints CR3 files, new Photos are proposed into Sessions by shooting day, the Session list leads into the review,
+Finish copies Kept Photos to the Output folder, and Clean-up or Del sends files to the Recycle Bin.](docs/workflow.svg)
+
+Dashed grey arrows are the ways back; the dashed red one is Del, which recycles one Photo straight from the review.
+[`docs/workflow.html`](docs/workflow.html) (download and open it in a browser) adds content fingerprints, Sequences, the
+Photo and Session states, the Finish and Clean-up safety rules, and every key.
+
 ## Build and test
 
 Needs the .NET 11 SDK on Windows. From the repository root:
