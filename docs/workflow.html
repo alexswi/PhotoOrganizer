@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhotoOrganizer workflow</title>
+<meta name="claude:search" content="A diagram page explaining how the PhotoOrganizer Windows app works: scanning raw CR3 files, grouping Photos into Sessions by shooting day, reviewing them with keys, copying Kept Photos to an Output folder and cleaning up through the Recycle Bin. A dark camera-body header holds the main flow chart; white sections below show Photo states, Sequences, Session states and safety rules. A software workflow explainer, like an annotated flowchart or state machine poster.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121316);--ink:light-dark(#16181b,#eceef1);--mute:light-dark(#596069,#a0a7b0);--line:light-dark(#dcdfe3,#2d3137);--panel:light-dark(#f1f2f4,#1c1e22);--k:light-dark(#1f5fd6,#7aa7ff);--r:light-dark(#d4372a,#ff7b6c);--body:#1b1d21}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-stretch:88%;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,4.6vw,52px);font-weight:800}
+h2{font-size:clamp(26px,3vw,36px);font-weight:750;margin-bottom:10px}
+h3{font-size:19px;font-weight:700;margin-bottom:8px}
+p{margin:0 0 12px;max-width:68ch}
+kbd{font:600 13px/1 ui-monospace,Consolas,monospace;border:1px solid currentColor;border-bottom-width:2px;border-radius:5px;padding:3px 6px;white-space:nowrap}
+code{font:14px ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+figure{margin:0}
+figcaption{color:var(--mute);font-size:14px;margin-top:10px;max-width:72ch}
+svg{display:block;width:100%;height:auto}
+.scroll{overflow-x:auto}
+@media(max-width:720px){.scroll svg{min-width:700px}.scroll{margin-inline:-16px;padding-inline:16px}}
+/* hero */
+.hero{background:var(--body);color:#eceef1;color-scheme:dark;--k:#7aa7ff;--r:#ff7b6c;--mute:#a3a9b2}
+.hero .wrap{display:grid;gap:32px 48px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:1000px){.hero .wrap{grid-template-columns:minmax(0,370px) minmax(0,1fr);align-items:start}.hero h1{font-size:clamp(34px,3.3vw,46px)}.hero .intro{position:sticky;top:32px}}
+.intro p{color:#c9cdd3;font-size:17px}
+.intro h1{margin-bottom:18px}
+.rules{list-style:none;padding:0;margin:22px 0 0;display:grid;gap:12px}
+.rules li{display:grid;grid-template-columns:14px minmax(0,1fr);gap:12px;font-size:15px;color:#dfe2e6}
+.rules i{width:14px;height:14px;border-radius:3px;margin-top:4px}
+.hero figure{max-width:900px}
+.hero svg{max-width:880px}
+.nav{display:flex;gap:6px 18px;flex-wrap:wrap;margin-top:26px;font-size:15px}
+.nav a{color:#eceef1;text-decoration-color:#6b717a;text-underline-offset:3px}
+/* sections */
+section+section{border-top:1px solid var(--line)}
+.two{display:grid;gap:32px 48px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.lead{color:var(--mute);font-size:17px;margin-bottom:22px}
+.states{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);margin-top:20px}
+@media(min-width:900px){.states{grid-template-columns:repeat(4,minmax(0,1fr));gap:0}}
+.st{background:var(--panel);padding:18px 20px;position:relative}
+.st b{display:block;font-size:18px;font-stretch:90%;margin-bottom:6px}
+.st span{font-size:14px;color:var(--mute);display:block}
+.st em{display:block;font-style:normal;font-size:13.5px;margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)}
+@media(min-width:900px){.st+.st{border-left:2px solid var(--bg)}.st:not(:last-child)::after{content:"";position:absolute;right:-9px;top:24px;width:16px;height:16px;background:var(--panel);border-top:2px solid var(--bg);border-right:2px solid var(--bg);transform:rotate(45deg);z-index:1}}
+.st.done{background:var(--ink);color:var(--bg)}.st.done span{color:var(--bg);opacity:.75}.st.done em{border-color:currentColor}
+.steps{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;align-items:start;font-size:15.5px}
+.steps li::before{content:"";width:12px;height:12px;border-radius:50%;border:2px solid var(--k);margin:6px 0 0 8px}
+.steps.red li::before{border-color:var(--r)}
+.steps b{font-weight:700}
+.alone{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
+.alone span{background:var(--panel);border-radius:6px;padding:6px 10px;font-size:14px}
+.keys{display:grid;gap:28px 40px;margin-top:22px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:760px){.keys{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.keys dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px 12px;align-items:baseline;font-size:15px}
+.keys dt{text-align:right}
+.keys dd{margin:0}
+.foot{color:var(--mute);font-size:14px}
+.k{color:var(--k)}.r{color:var(--r)}
+</style>
+</head>
+<body>
+
+<header class="band hero" id="top">
+ <div class="wrap">
+  <div class="intro">
+   <h1>How PhotoOrganizer culls a shoot</h1>
+   <p>A full-screen Windows app that finds every Canon CR3 raw file, groups the Photos into Sessions by shooting day and lets one photographer choose, at keyboard speed, which ones are worth developing.</p>
+   <p>Choosing only records a mark. Files move at two moments only: Finish copies the Kept Photos out, and Clean-up or Del sends files to the Recycle Bin.</p>
+   <ul class="rules">
+    <li><i style="background:#eceef1"></i><span>Sources are only read. Nothing is written into a Source.</span></li>
+    <li><i style="background:var(--k)"></i><span>Kept Photos are copied, never moved, and nothing in the Output folder is overwritten.</span></li>
+    <li><i style="background:var(--r)"></i><span>Files leave only through the Recycle Bin, after a byte-for-byte check.</span></li>
+   </ul>
+   <nav class="nav" aria-label="Sections">
+    <a href="#scan">Scanning</a><a href="#review">Review</a><a href="#states">Session states</a><a href="#finish">Finish and Clean-up</a><a href="#keys">Keys</a>
+   </nav>
+  </div>
+
+  <figure>
+   <div class="scroll">
+   <svg viewBox="0 0 880 1010" role="img" aria-label="The app's flow from start to Clean-up: the first run chooses the Output folder and Sources, a scan reads CR3 files and fingerprints them, new Photos are proposed into Sessions by shooting day, the Session list leads into the review, Finish copies Kept Photos to the Output folder, and Clean-up or Del sends files to the Recycle Bin." font-size="12">
+    <defs>
+     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#eceef1"/></marker>
+     <marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7aa7ff"/></marker>
+     <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff7b6c"/></marker>
+     <marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8d939c"/></marker>
+    </defs>
+
+    <!-- lane headings -->
+    <text x="120" y="70" text-anchor="middle" fill="#8d939c" font-weight="600">On disk</text>
+
+    <!-- start -->
+    <rect x="400" y="8" width="120" height="34" rx="17" fill="#eceef1"/>
+    <text x="460" y="30" text-anchor="middle" fill="#1b1d21" font-weight="700" font-size="13">App starts</text>
+    <path d="M460 42V86" stroke="#eceef1" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+    <text x="470" y="70" fill="#c9cdd3">no Output folder yet</text>
+    <path d="M520 25H800V245H604" stroke="#eceef1" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+    <text x="612" y="18" fill="#c9cdd3">Output folder chosen: recheck Sources</text>
+
+    <!-- step boxes -->
+    <g stroke="#6b717a" stroke-width="1.2" fill="#24272c">
+     <rect x="320" y="90" width="280" height="80" rx="10"/>
+     <rect x="320" y="220" width="280" height="80" rx="10"/>
+     <rect x="320" y="350" width="280" height="80" rx="10"/>
+     <rect x="320" y="480" width="280" height="80" rx="10"/>
+     <rect x="320" y="610" width="280" height="80" rx="10" stroke="#eceef1" stroke-width="2"/>
+     <rect x="320" y="760" width="280" height="80" rx="10" stroke="#7aa7ff"/>
+     <rect x="320" y="910" width="280" height="80" rx="10" stroke="#ff7b6c"/>
+    </g>
+    <g fill="#eceef1">
+     <text x="340" y="118" font-size="16" font-weight="700">First run</text>
+     <text x="340" y="140" fill="#c9cdd3">Output folder, drives and folders to scan,</text>
+     <text x="340" y="157" fill="#c9cdd3">skip rules, Developed folders</text>
+
+     <text x="340" y="248" font-size="16" font-weight="700">Scan</text>
+     <text x="340" y="270" fill="#c9cdd3">Read each CR3, fingerprint its content</text>
+     <text x="340" y="287" fill="#c9cdd3">Copies of one Photo are shown once</text>
+
+     <text x="340" y="378" font-size="16" font-weight="700">Propose Sessions</text>
+     <text x="340" y="400" fill="#c9cdd3">Each new Photo joins the Session of its</text>
+     <text x="340" y="417" fill="#c9cdd3">shooting day, unless that one was edited</text>
+
+     <text x="340" y="508" font-size="16" font-weight="700">Session list</text>
+     <text x="340" y="530" fill="#c9cdd3">F2 rename · M merge with the one below</text>
+     <text x="340" y="547" fill="#c9cdd3">a state per Session, newest first</text>
+
+     <text x="340" y="638" font-size="16" font-weight="700">Review</text>
+     <text x="340" y="660" fill="#c9cdd3">F3 Kept · F4 Rejected · F9 undo</text>
+     <text x="340" y="677" fill="#c9cdd3">Sequences · X splits the Session here</text>
+
+     <text x="340" y="788" font-size="16" font-weight="700">Finish</text>
+     <text x="340" y="810" fill="#c9cdd3">Copy the Kept Photos exactly as planned</text>
+     <text x="340" y="827" fill="#c9cdd3">Undecided Photos stay, untouched</text>
+
+     <text x="340" y="938" font-size="16" font-weight="700">Clean-up</text>
+     <text x="340" y="960" fill="#c9cdd3">Remove the judged Photos' files</text>
+     <text x="340" y="977" fill="#c9cdd3">once every Kept Photo is copied</text>
+    </g>
+
+    <!-- spine arrows -->
+    <g stroke="#eceef1" stroke-width="1.5" fill="none" marker-end="url(#a)">
+     <path d="M460 170V216"/><path d="M460 300V346"/><path d="M460 430V476"/><path d="M460 560V606"/><path d="M460 690V756"/>
+    </g>
+    <path d="M460 840V906" stroke="#ff7b6c" stroke-width="1.5" fill="none" marker-end="url(#ar)"/>
+    <g fill="#c9cdd3">
+     <text x="470" y="198"><tspan font-weight="700" fill="#eceef1">Enter</tspan> · Scan</text>
+     <text x="470" y="328">new Photos only</text>
+     <text x="470" y="458">listed by date</text>
+     <text x="470" y="588"><tspan font-weight="700" fill="#eceef1">Enter</tspan> on a Session</text>
+     <text x="470" y="728"><tspan font-weight="700" fill="#eceef1">F10</tspan> · summary first</text>
+     <text x="470" y="878"><tspan font-weight="700" fill="#eceef1">Delete</tspan> in the summary</text>
+    </g>
+
+    <!-- loops on the right -->
+    <path d="M600 500H720V135H604" stroke="#8d939c" stroke-width="1.2" stroke-dasharray="4 4" fill="none" marker-end="url(#am)"/>
+    <path d="M714 245H726" stroke="#1b1d21" stroke-width="6"/>
+    <path d="M714 245H726" stroke="#eceef1" stroke-width="1.5"/>
+    <text x="730" y="318" fill="#c9cdd3"><tspan font-weight="700" fill="#eceef1">W</tspan> · back to the</text>
+    <text x="730" y="334" fill="#c9cdd3">drives and folders</text>
+
+    <path d="M600 522H655V275H604" stroke="#8d939c" stroke-width="1.2" stroke-dasharray="4 4" fill="none" marker-end="url(#am)"/>
+    <text transform="translate(648 398) rotate(-90)" text-anchor="middle" fill="#c9cdd3"><tspan font-weight="700" fill="#eceef1">S</tspan> · scan again</text>
+
+    <path d="M600 660H650V548H604" stroke="#8d939c" stroke-width="1.2" stroke-dasharray="4 4" fill="none" marker-end="url(#am)"/>
+    <text x="660" y="608" fill="#c9cdd3"><tspan font-weight="700" fill="#eceef1">Esc</tspan> · back</text>
+
+    <path d="M600 800H720V672H604" stroke="#8d939c" stroke-width="1.2" stroke-dasharray="4 4" fill="none" marker-end="url(#am)"/>
+    <text x="730" y="730" fill="#c9cdd3">judge more,</text>
+    <text x="730" y="746" fill="#c9cdd3">Finish again</text>
+
+    <!-- disk column -->
+    <rect x="20" y="90" width="200" height="340" rx="10" fill="none" stroke="#eceef1" stroke-width="1.5"/>
+    <text x="38" y="118" font-size="16" font-weight="700" fill="#eceef1">Sources</text>
+    <text x="38" y="140" fill="#c9cdd3">drives and folders the</text>
+    <text x="38" y="156" fill="#c9cdd3">photographer lets it scan</text>
+    <g fill="#2c3036">
+     <rect x="34" y="174" width="172" height="56" rx="6"/>
+     <rect x="34" y="238" width="172" height="56" rx="6"/>
+     <rect x="34" y="302" width="172" height="56" rx="6"/>
+    </g>
+    <g fill="#eceef1">
+     <text x="46" y="196" font-weight="700">Memory card</text>
+     <text x="46" y="216" fill="#c9cdd3">read, never cleaned up</text>
+     <text x="46" y="260" font-weight="700">Developed folder</text>
+     <text x="46" y="280" fill="#c9cdd3">never reviewed or removed</text>
+     <text x="46" y="324" font-weight="700">Skipped at drive top</text>
+     <text x="46" y="344" fill="#c9cdd3">Windows, Program Files…</text>
+    </g>
+    <text x="38" y="390" fill="#c9cdd3">Links are not followed;</text>
+    <text x="38" y="406" fill="#c9cdd3">unreadable files are listed</text>
+
+    <path d="M320 130H224" stroke="#eceef1" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+    <text x="272" y="122" text-anchor="middle" fill="#c9cdd3">chooses</text>
+    <path d="M224 262H316" stroke="#eceef1" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+    <text x="270" y="254" text-anchor="middle" fill="#c9cdd3">reads only</text>
+
+    <rect x="20" y="730" width="200" height="130" rx="10" fill="none" stroke="#7aa7ff" stroke-width="1.5"/>
+    <text x="38" y="758" font-size="16" font-weight="700" fill="#eceef1">Output folder</text>
+    <text x="38" y="780" fill="#c9cdd3">one subfolder per Session</text>
+    <rect x="34" y="792" width="172" height="26" rx="5" fill="#2c3036"/>
+    <text x="44" y="809" fill="#eceef1" font-family="ui-monospace,Consolas,monospace" font-size="11.5">2025-08-12 Free Trail</text>
+    <text x="38" y="842" fill="#c9cdd3">Kept Photos with Sidecars</text>
+
+    <rect x="20" y="890" width="200" height="110" rx="10" fill="none" stroke="#ff7b6c" stroke-width="1.5"/>
+    <text x="38" y="918" font-size="16" font-weight="700" fill="#eceef1">Recycle Bin</text>
+    <text x="38" y="940" fill="#c9cdd3">the only way a file</text>
+    <text x="38" y="956" fill="#c9cdd3">leaves a Source, and the</text>
+    <text x="38" y="972" fill="#c9cdd3">way back from a wrong key</text>
+
+    <!-- Del shortcut, under the copy arrow -->
+    <path d="M320 640H270V912H224" stroke="#ff7b6c" stroke-width="1.5" stroke-dasharray="5 4" fill="none" marker-end="url(#ar)"/>
+    <text x="296" y="632" text-anchor="middle" fill="#ff7b6c" font-weight="700">Del</text>
+    <path d="M320 800H224" stroke="#1b1d21" stroke-width="7" fill="none"/>
+    <path d="M320 800H224" stroke="#7aa7ff" stroke-width="1.8" fill="none" marker-end="url(#ak)"/>
+    <text x="296" y="792" text-anchor="middle" fill="#7aa7ff">copies</text>
+    <path d="M320 955H224" stroke="#ff7b6c" stroke-width="1.8" fill="none" marker-end="url(#ar)"/>
+    <text x="270" y="947" text-anchor="middle" fill="#ff7b6c">sends</text>
+   </svg>
+   </div>
+   <figcaption>The whole path. Dashed grey arrows are the ways back; the dashed red one is Del, which Recycles a single Photo straight from the review without waiting for Finish. On start the app rechecks every Source once (new files become Copies, files that are gone stop being Copies, their Photos and decisions stay); nothing watches the disk after that.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<main>
+<section class="band" id="scan">
+ <div class="wrap">
+  <h2>A Photo is its content, not its file name</h2>
+  <p class="lead">Every CR3 file found is a Copy. Copies with the same content fingerprint are one Photo, so a renamed backup does not show up twice in the review.</p>
+  <figure>
+   <div class="scroll">
+   <svg viewBox="0 0 880 260" role="img" aria-label="Three files with different names and folders share one content fingerprint, so the scan records them as three Copies of a single Photo, which joins the Session of its shooting day." font-size="13">
+    <defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+    <g fill="var(--panel)">
+     <rect x="10" y="16" width="250" height="60" rx="8"/><rect x="10" y="98" width="250" height="60" rx="8"/><rect x="10" y="180" width="250" height="60" rx="8"/>
+    </g>
+    <g fill="currentColor">
+     <text x="26" y="41" font-weight="700" font-family="ui-monospace,Consolas,monospace">065A0041.CR3</text>
+     <text x="26" y="62" fill="var(--mute)">memory card · E:\DCIM\100EOSR5</text>
+     <text x="26" y="123" font-weight="700" font-family="ui-monospace,Consolas,monospace">065A0041-2.CR3</text>
+     <text x="26" y="144" fill="var(--mute)">renamed backup · D:\Backup</text>
+     <text x="26" y="205" font-weight="700" font-family="ui-monospace,Consolas,monospace">065A0041.CR3</text>
+     <text x="26" y="226" fill="var(--mute)">D:\Photos\100EOSR5</text>
+    </g>
+    <g stroke="currentColor" stroke-width="1.4" fill="none" marker-end="url(#b)">
+     <path d="M260 46C290 46 290 110 316 112"/><path d="M260 128H316"/><path d="M260 210C290 210 290 146 316 144"/>
+    </g>
+    <rect x="320" y="58" width="230" height="140" rx="10" fill="none" stroke="currentColor" stroke-width="1.6"/>
+    <g fill="currentColor">
+     <text x="338" y="86" font-weight="700" font-size="15">Content fingerprint</text>
+     <text x="338" y="110">file size</text>
+     <text x="338" y="130">+ one SHA-256 hash of the</text>
+     <text x="338" y="150">first and last 64 KB</text>
+     <text x="338" y="180" fill="var(--mute)">the name plays no part</text>
+    </g>
+    <path d="M550 128H604" stroke="currentColor" stroke-width="1.4" fill="none" marker-end="url(#b)"/>
+    <text x="577" y="118" text-anchor="middle" fill="var(--mute)" font-size="12">same</text>
+    <rect x="610" y="34" width="260" height="188" rx="10" fill="var(--ink)"/>
+    <g fill="var(--bg)">
+     <text x="630" y="64" font-weight="700" font-size="17">One Photo</text>
+     <text x="630" y="88">3 Copies · 2 Duplicates hidden</text>
+     <text x="630" y="110">capture time and camera body</text>
+     <text x="630" y="132">from the CR3 metadata</text>
+     <rect x="630" y="152" width="220" height="50" rx="6" fill="none" stroke="var(--bg)" stroke-opacity=".5"/>
+     <text x="644" y="173" font-size="12" opacity=".8">joins the Session of its day</text>
+     <text x="644" y="192" font-weight="700">2025-08-12</text>
+    </g>
+   </svg>
+   </div>
+   <figcaption>Example files. Reading under 1 GB per first scan instead of the whole library is why only the two ends are hashed (ADR 0002). A match is proof enough to show a Photo once and to carry its decision to every Copy, but never proof enough to remove a file: Clean-up compares byte for byte first.</figcaption>
+  </figure>
+  <div class="two" style="margin-top:32px">
+   <div>
+    <h3>What a scan passes over</h3>
+    <p>Below a Source, the scan skips <code>$RECYCLE.BIN</code>, <code>Windows</code> and <code>Program Files</code> at the top of a drive and <code>Users\*\AppData</code>; each can be turned back on. A folder chosen as a Source is scanned whatever it is. Links are never followed, so nothing is walked twice. Files with a CR3 name that cannot be read are listed, not recorded.</p>
+   </div>
+   <div>
+    <h3>What a rescan keeps</h3>
+    <p>A Source that cannot be found is "not connected" and keeps its Copies, unless its drive is there and ready and is not a memory card: then the folder was moved or deleted and its Copies go. A Photo first met in the Output folder is never proposed for review. A cancelled scan keeps what it found and drops no Copy.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="review">
+ <div class="wrap">
+  <h2>The review records a mark on each Photo</h2>
+  <p class="lead">One key per decision, saved before it is shown, with the position, so a review reopens where it was left. Photos taken in quick succession are grouped into Sequences so a whole run can be settled at once.</p>
+  <figure>
+   <div class="scroll">
+   <svg viewBox="0 0 880 180" role="img" aria-label="A Session's Photos on a time line, split into Sequences wherever two Photos are more than half a second apart or come from different cameras. In the first Sequence F5 kept one Photo and rejected the other three." font-size="12.5">
+    <path d="M10 140H870" stroke="var(--line)" stroke-width="2"/>
+    <g>
+     <rect x="20" y="100" width="40" height="30" rx="3" fill="var(--k)"/>
+     <rect x="66" y="100" width="40" height="30" rx="3" fill="var(--r)" opacity=".85"/>
+     <rect x="112" y="100" width="40" height="30" rx="3" fill="var(--r)" opacity=".85"/>
+     <rect x="158" y="100" width="40" height="30" rx="3" fill="var(--r)" opacity=".85"/>
+    </g>
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-opacity=".55">
+     <rect x="290" y="100" width="40" height="30" rx="3"/><rect x="336" y="100" width="40" height="30" rx="3"/><rect x="382" y="100" width="40" height="30" rx="3"/>
+     <rect x="520" y="100" width="40" height="30" rx="3"/>
+     <rect x="700" y="100" width="40" height="30" rx="3"/><rect x="746" y="100" width="40" height="30" rx="3"/><rect x="792" y="100" width="40" height="30" rx="3" stroke="var(--k)" stroke-opacity="1" fill="var(--k)" fill-opacity=".18"/>
+    </g>
+    <g stroke="currentColor" stroke-width="1.2" fill="none">
+     <path d="M20 88V80H198V88"/><path d="M290 88V80H422V88"/><path d="M520 88V80H560V88"/><path d="M700 88V80H832V88"/>
+    </g>
+    <g fill="currentColor" text-anchor="middle">
+     <text x="109" y="70" font-weight="700">Sequence of 4</text>
+     <text x="109" y="52" fill="var(--mute)">F5 kept one, rejected the rest</text>
+     <text x="356" y="70" font-weight="700">Sequence of 3</text>
+     <text x="356" y="52" fill="var(--mute)">Undecided</text>
+     <text x="540" y="70" font-weight="700">1</text>
+     <text x="540" y="52" fill="var(--mute)">other body</text>
+     <text x="766" y="70" font-weight="700">Sequence of 3</text>
+     <text x="766" y="52" fill="var(--mute)">current Photo</text>
+    </g>
+    <g fill="var(--mute)" text-anchor="middle">
+     <text x="109" y="162">gaps of 0.5 s or less</text>
+     <text x="244" y="162">1.8 s</text>
+     <text x="471" y="162">camera changes</text>
+     <text x="630" y="162">12 s</text>
+    </g>
+   </svg>
+   </div>
+   <figcaption>Sequences are worked out every time, never stored: consecutive Photos from the same camera body, no more than half a second apart. Similar-looking Photos in a Sequence are not Duplicates; any number of them may be Kept. <kbd>F7</kbd> and <kbd>F8</kbd> jump between Sequences.</figcaption>
+  </figure>
+
+  <figure style="margin-top:44px">
+   <div class="scroll">
+   <svg viewBox="0 30 880 300" role="img" aria-label="Photo states: an Undecided Photo becomes Kept with F3 or Rejected with F4, and F9 undoes either. Finish copying a Kept Photo locks it. Del rejects a Photo and recycles its files, which locks it. A Photo with a Copy in a Developed folder is never offered." font-size="13">
+    <defs>
+     <marker id="c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+     <marker id="ck" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--k)"/></marker>
+     <marker id="cr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--r)"/></marker>
+    </defs>
+    <!-- nodes -->
+    <rect x="360" y="120" width="160" height="56" rx="28" fill="none" stroke="currentColor" stroke-width="2"/>
+    <text x="440" y="153" text-anchor="middle" font-weight="700" font-size="16" fill="currentColor">Undecided</text>
+    <rect x="660" y="120" width="160" height="56" rx="28" fill="var(--k)"/>
+    <text x="740" y="153" text-anchor="middle" font-weight="700" font-size="16" fill="var(--bg)">Kept</text>
+    <rect x="60" y="120" width="160" height="56" rx="28" fill="var(--r)"/>
+    <text x="140" y="153" text-anchor="middle" font-weight="700" font-size="16" fill="var(--bg)">Rejected</text>
+    <rect x="640" y="248" width="200" height="60" rx="8" fill="var(--panel)" stroke="var(--k)" stroke-width="1.5"/>
+    <text x="740" y="273" text-anchor="middle" font-weight="700" fill="currentColor">Copied · locked</text>
+    <text x="740" y="293" text-anchor="middle" fill="var(--mute)" font-size="12">a Copy in the Output folder</text>
+    <rect x="40" y="248" width="200" height="60" rx="8" fill="var(--panel)" stroke="var(--r)" stroke-width="1.5"/>
+    <text x="140" y="273" text-anchor="middle" font-weight="700" fill="currentColor">Recycled · locked</text>
+    <text x="140" y="293" text-anchor="middle" fill="var(--mute)" font-size="12">no F9 brings a file back</text>
+    <rect x="340" y="248" width="200" height="60" rx="8" fill="none" stroke="currentColor" stroke-opacity=".4" stroke-dasharray="4 4"/>
+    <text x="440" y="273" text-anchor="middle" font-weight="700" fill="currentColor">Developed</text>
+    <text x="440" y="293" text-anchor="middle" fill="var(--mute)" font-size="12">never offered, never counted</text>
+    <!-- transitions -->
+    <path d="M520 138H656" stroke="var(--k)" stroke-width="1.6" fill="none" marker-end="url(#ck)"/>
+    <text x="588" y="130" text-anchor="middle" fill="var(--k)" font-weight="700">F3</text>
+    <path d="M660 160H524" stroke="currentColor" stroke-width="1.2" stroke-dasharray="4 3" fill="none" marker-end="url(#c)"/>
+    <text x="588" y="178" text-anchor="middle" fill="var(--mute)">F9 undo</text>
+    <path d="M360 138H224" stroke="var(--r)" stroke-width="1.6" fill="none" marker-end="url(#cr)"/>
+    <text x="292" y="130" text-anchor="middle" fill="var(--r)" font-weight="700">F4</text>
+    <path d="M220 160H356" stroke="currentColor" stroke-width="1.2" stroke-dasharray="4 3" fill="none" marker-end="url(#c)"/>
+    <text x="292" y="178" text-anchor="middle" fill="var(--mute)">F9 undo</text>
+    <path d="M740 116V70H140V116" stroke="currentColor" stroke-width="1.2" fill="none" marker-start="url(#c)" marker-end="url(#c)"/>
+    <text x="440" y="62" text-anchor="middle" fill="var(--mute)"><tspan fill="currentColor" font-weight="700">F4</tspan> on a Kept Photo rejects it, <tspan fill="currentColor" font-weight="700">F3</tspan> on a Rejected one keeps it</text>
+    <path d="M740 176V244" stroke="var(--k)" stroke-width="1.6" fill="none" marker-end="url(#ck)"/>
+    <text x="750" y="216" fill="var(--k)">Finish</text>
+    <path d="M140 176V244" stroke="var(--r)" stroke-width="1.6" fill="none" marker-end="url(#cr)"/>
+    <text x="150" y="216" fill="var(--r)" font-weight="700">Del</text>
+    <path d="M380 172C300 200 250 230 244 252" stroke="var(--r)" stroke-width="1.4" stroke-dasharray="5 4" fill="none" marker-end="url(#cr)"/>
+    <text x="300" y="232" text-anchor="middle" fill="var(--r)" font-size="12">Del</text>
+   </svg>
+   </div>
+   <figcaption><kbd>F5</kbd> keeps the current Photo and rejects the rest of its Sequence, and <kbd>F9</kbd> undoes it as one step. Decisions are marks in the library; files are untouched until Finish or Clean-up, with one exception. <kbd>Del</kbd> rejects the Photo, from any state that is not locked, and at once sends to the Recycle Bin the Copies Clean-up would remove, with no prompt; a note over the photo says what went and what stayed. A Del that sent nothing is undone as a plain reject. Developed is never stored: a Photo is Developed while one of its Copies sits in a Developed folder.</figcaption>
+  </figure>
+
+  <div class="two" style="margin-top:36px">
+   <div>
+    <h3>Looking closely</h3>
+    <p>On a monitor at least twice as wide as tall, a loupe pane beside the Photo shows one spot at 100% (<kbd>F6</kbd>: 200%), one physical screen pixel per photo pixel; click or drag to move it. On a 16:9 monitor <kbd>F6</kbd> switches the whole view to 100%, with a navigator in the corner. The spot stays the same from Photo to Photo, so a Sequence is compared at the same point.</p>
+   </div>
+   <div>
+    <h3>Reshaping Sessions</h3>
+    <p>A proposed Session is one shooting day. <kbd>X</kbd> in the review splits it at the current Photo and carries on in the new Session; <kbd>M</kbd> in the list merges a Session with the one below, so a trip becomes one Session; <kbd>F2</kbd> names it. An edited Session never takes new Photos again: later finds of that day get a Session of their own.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="states">
+ <div class="wrap">
+  <h2>Each Session moves through four states</h2>
+  <p class="lead">The Session list works the state out from the library on every refresh; the first rule that holds wins. Developed Photos are left out of the count.</p>
+  <div class="states">
+   <div class="st"><b>Not started</b><span>Every Photo is Undecided.</span><em>Judge one Photo to move on.</em></div>
+   <div class="st"><b>In review</b><span>Some Photo is judged, and Finish still has work: Photos Undecided, Kept ones not copied, or Finish never run.</span><em>Judge them all, then Finish.</em></div>
+   <div class="st"><b>Finished · clean-up waiting</b><span>Finish ran, nothing is Undecided, every Kept Photo is copied, and Clean-up still has files to remove.</span><em>Clean-up removes the last file.</em></div>
+   <div class="st done"><b>Finished and cleaned up</b><span>The same, and Clean-up has nothing left to remove.</span><em>Nothing is left that Clean-up may remove.</em></div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="finish">
+ <div class="wrap">
+  <h2>Finish copies out; Clean-up removes, and checks everything first</h2>
+  <p class="lead"><kbd>F10</kbd> opens a summary worked out without writing anything. <kbd>Enter</kbd> carries out that plan exactly; <kbd>Delete</kbd> then cleans up. <kbd>Esc</kbd> stops either one part way, and what is done stays recorded.</p>
+  <div class="two">
+   <div>
+    <h3 class="k">Finish: a copy that is never half done</h3>
+    <ul class="steps">
+     <li><span><b>Plan.</b> The subfolder <code>2025-08-12 Free Trail</code> (date, then name), each Kept Photo's file and its <code>.xmp</code> or <code>.dop</code> Sidecars under the name it will arrive with, what is already there, what cannot be reached, and free space.</span></li>
+     <li><span><b>Copy.</b> From the Copy that has Sidecars when there is one, so edits travel with it, into <code>….photoorganizer-partial</code>.</span></li>
+     <li><span><b>Name.</b> The file gets its final name without overwriting anything.</span></li>
+     <li><span><b>Record.</b> Each Photo becomes a Copy in the Output folder as soon as it is in place, which locks it in the review. The Session is marked finished only when every planned Photo is copied.</span></li>
+    </ul>
+    <p style="margin-top:14px">Undecided Photos stay in the Session; Finish runs again once more are judged. Deleting a copied file by hand in the Output folder unlocks its Photo at the next recheck.</p>
+   </div>
+   <div>
+    <h3 class="r">Clean-up and Del: the same rules</h3>
+    <p>Never touched:</p>
+    <div class="alone"><span>Output folder</span><span>Developed folders</span><span>memory cards</span><span>Developed Photos</span><span>anything outside the Sources</span><span>drives with no Recycle Bin</span></div>
+    <ul class="steps red" style="margin-top:14px">
+     <li><span><b>Still the scanned file:</b> same size and content fingerprint as when the library met it.</span></li>
+     <li><span><b>Kept Photo:</b> its Source file goes only if it matches its Copy in the Output folder byte for byte, and its Sidecars only if theirs match too.</span></li>
+     <li><span><b>Rejected Photo:</b> all its Copies must match each other byte for byte, or none goes. One that cannot be read now holds all back, unless it is on a memory card.</span></li>
+     <li><span><b>Recycle Bin, never delete:</b> each file goes with its Sidecars, and the library forgets that Copy at once, so an interrupted Clean-up leaves the library true to the disk.</span></li>
+    </ul>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="keys">
+ <div class="wrap">
+  <h2>Every step is a key</h2>
+  <div class="keys">
+   <div>
+    <h3>Session list</h3>
+    <dl>
+     <dt><kbd>Enter</kbd></dt><dd>review the selected Session</dd>
+     <dt><kbd>F2</kbd></dt><dd>rename in place</dd>
+     <dt><kbd>M</kbd></dt><dd>merge with the Session below</dd>
+     <dt><kbd>F10</kbd></dt><dd>Finish summary</dd>
+     <dt><kbd>S</kbd></dt><dd>scan the Sources again</dd>
+     <dt><kbd>W</kbd></dt><dd>back to drives and folders</dd>
+     <dt><kbd>Esc</kbd></dt><dd>quit, or cancel a scan</dd>
+    </dl>
+   </div>
+   <div>
+    <h3>Review</h3>
+    <dl>
+     <dt><kbd>F1</kbd> <kbd>F2</kbd></dt><dd>previous / next Photo (or Up, Down)</dd>
+     <dt><kbd>F7</kbd> <kbd>F8</kbd></dt><dd>previous / next Sequence (or Left, Right)</dd>
+     <dt><kbd>F3</kbd> <kbd>F4</kbd></dt><dd>Kept / Rejected, then next Photo</dd>
+     <dt><kbd>F5</kbd></dt><dd>keep this one, reject the rest of its Sequence</dd>
+     <dt><kbd>Del</kbd></dt><dd>Recycle the Photo</dd>
+     <dt><kbd>F9</kbd></dt><dd>undo, step by step</dd>
+     <dt><kbd>F6</kbd></dt><dd>zoom: 100%, or 200% in the loupe</dd>
+     <dt><kbd>X</kbd></dt><dd>split the Session here</dd>
+     <dt><kbd>F10</kbd></dt><dd>Finish summary</dd>
+     <dt><kbd>Esc</kbd></dt><dd>back to the list</dd>
+    </dl>
+   </div>
+   <div>
+    <h3>Finish summary</h3>
+    <dl>
+     <dt><kbd>Enter</kbd></dt><dd>copy the Kept Photos as shown</dd>
+     <dt><kbd>Delete</kbd></dt><dd>clean up, once every Kept Photo is copied</dd>
+     <dt><kbd>Esc</kbd></dt><dd>stop a running copy or Clean-up; otherwise back to where F10 was pressed</dd>
+    </dl>
+    <p class="foot" style="margin-top:22px">A held decision key decides once. Keys pressed while Del is working are dropped.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap">
+  <p class="foot">Drawn from the PhotoOrganizer source at commit 725c131: <code>PhotoLibrary</code>, <code>Scanner</code>, <code>Sequences</code>, <code>ReviewState</code>, <code>SessionState</code>, <code>FinishCopier</code>, <code>CleanUpRemover</code>, the glossary and ADRs 0002 and 0003.</p>
+ </div>
+</section>
+</main>
+</body>
+</html>
